@@ -21,6 +21,10 @@ import numpy as np
 import joblib
 from contextlib import nullcontext
 
+{% if model_type == "todos" or model_type == "QuantileForest" %}
+from sklearn.ensemble import HistGradientBoostingRegressor
+{% endif %}
+
 {% if task_type == "clasificacion" %}
 {% if model_type == "todos" or model_type == "RandomForest" %}
 from sklearn.ensemble import RandomForestClassifier
@@ -58,9 +62,6 @@ from sklearn.ensemble import RandomForestRegressor
 {% endif %}
 {% if model_type == "todos" or model_type == "ExtraTrees" %}
 from sklearn.ensemble import ExtraTreesRegressor
-{% endif %}
-{% if model_type == "todos" or model_type == "QuantileForest" %}
-from sklearn.ensemble import HistGradientBoostingRegressor
 {% endif %}
 {% if model_type == "todos" or model_type == "GradientBoosting" %}
 from sklearn.ensemble import GradientBoostingRegressor

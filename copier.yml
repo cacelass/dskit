@@ -447,10 +447,14 @@ _tasks:
   # subagentes se espejan a .claude/: se genera aquí para que el proyecto nazca
   # al día. NO es bloqueante a propósito — es una comodidad, y quedarse sin
   # poder generar el proyecto por ella sería mucho peor que generarlo sin los
-  # bloques. Si falla, `make prompts-sync` lo arregla.
+  # bloques. Si falla, `make prompts-sync` lo arregla. Solo corre donde hay venv
+  # (completo/manual): `uv run` crearía uno en minimo/estandar y rompería la
+  # promesa de "el proyecto nace sin dependencias instaladas".
   - >-
+    {% if proyecto_perfil == 'completo' or proyecto_perfil == 'manual' %}
     uv run python -m agents.prompts_sync --write
     || echo "  (aviso: no se pudieron generar los bloques de los prompts — ejecuta 'make prompts-sync')"
+    {% endif %}
 
 _exclude:
   - "**/.gitkeep"

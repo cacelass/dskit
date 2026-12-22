@@ -569,10 +569,12 @@ def tune_models(
     _reports.mkdir(parents=True, exist_ok=True)
 
     X_arr = X_train.values if hasattr(X_train, "values") else X_train
+{% if ml_type != "no_supervisado" %}
     if y_train is not None:
         y_arr = y_train.values if hasattr(y_train, "values") else y_train
     else:
         y_arr = None
+{% endif %}
 
     results = []
     best_params_all: dict[str, dict[str, Any]] = {}

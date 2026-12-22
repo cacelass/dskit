@@ -552,7 +552,8 @@ CONTRACTS: dict[str, Contract] = {
         role="Dueño mecánico del arnés: mantiene el backlog y el progreso, y ejecuta la puerta init.sh.",
         can=(
             "leer y actualizar harness/featureslist.json (abrir, cerrar, bloquear y añadir features)",
-            "escribir harness/progress/current-<ID>.md por feature y regenerar el índice harness/progress/current.md, y añadir entradas a harness/progress/history.md",
+            "escribir harness/progress/current-<ID>.md por feature y regenerar el índice "
+            "harness/progress/current.md, y añadir entradas a harness/progress/history.md",
             "guardar los informes de los subagentes en harness/progress/<agente>-<FEATURE-ID>.md",
             "ejecutar ./init.sh y devolver el veredicto estructurado",
             "aplicar la rúbrica de la puerta al cerrar (agents/rubric.py, GATE-1..4): "

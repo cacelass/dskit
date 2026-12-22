@@ -87,6 +87,10 @@ jobs:
             --data-file /tmp/copier-data.yml \
             . /tmp/generated
           ls /tmp/generated
+          # Sin .copier-answers.yml, `copier update` no puede actualizar el
+          # proyecto: la plantilla debe incluir {{ _copier_conf.answers_file }}.
+          test -f /tmp/generated/.copier-answers.yml
+          grep -q '^_src_path:' /tmp/generated/.copier-answers.yml
 
       # Los perfiles minimo/estandar ya no instalan deps al generarse (sync
       # opt-in): el entorno se prepara aqui, como hace `make setup` en local.

@@ -324,6 +324,41 @@ for label, combo in COMBOS:
     ctx = {**STD, **DEFAULTS, **combo}
     for rel in ALL_FILES:
         raw = (BASE / rel).read_text(errors="replace")
+        if rel == "{{ _copier_conf.answers_file }}":
+            # Copier solo escribe .copier-answers.yml si la plantilla incluye
+            # este fichero especial: es lo que hace posible `copier update`.
+            import yaml as _yaml
+
+            env.filters.setdefault(
+                "to_nice_yaml",
+                lambda value, **_: _yaml.safe_dump(value, allow_unicode=True, sort_keys=False),
+            )
+            resp_ctx = {
+                **ctx,
+                "_copier_conf": {"answers_file": ".copier-answers.yml"},
+                "_copier_answers": {
+                    "_commit": "0" * 40,
+                    "_src_path": "https://github.com/cacelass/dskit",
+                    "project_name": ctx.get("project_name", "Proyecto"),
+                    "ml_type": ctx.get("ml_type", "supervisado"),
+                },
+            }
+            try:
+                destino = env.from_string(rel).render(**resp_ctx)
+                doc = _yaml.safe_load(env.from_string(raw).render(**resp_ctx))
+            except Exception as exc:
+                bugs.append((label, rel, f"ANSWERS: {exc}"))
+                print(f"  ✗ ANSWERS [{label}] {rel}: {exc}")
+                continue
+            if destino != resp_ctx["_copier_conf"]["answers_file"]:
+                msg = f"ANSWERS: el destino renderiza '{destino}'"
+                bugs.append((label, rel, msg))
+                print(f"  ✗ ANSWERS [{label}] {rel}: {msg}")
+            if not isinstance(doc, dict) or "_src_path" not in doc:
+                msg = "ANSWERS: falta _src_path (copier update no podrá actualizar)"
+                bugs.append((label, rel, msg))
+                print(f"  ✗ ANSWERS [{label}] {rel}: {msg}")
+            continue
         try:
             rendered = env.from_string(raw).render(**ctx)
         except UndefinedError as exc:
