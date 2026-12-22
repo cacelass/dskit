@@ -38,6 +38,7 @@ regularización, arquitectura de red, serving, exprimir el modelo...), el
 | `ml/supervisado.md` | `ml_type` es `supervisado` o `hibrido` — lineales, árboles, boosting, SVM, KNN |
 | `ml/no-supervisado.md` | `ml_type` es `no_supervisado` — clustering y su matemática |
 | `ml/redes-neuronales.md` | `ml_type` es `redes_neuronales` o `hibrido` — backprop, optimizadores, arquitecturas |
+| `ml/series-temporales.md` | `ml_type` es `series_temporales` — baselines, ARIMA/SARIMA, MASE |
 | `ml/clasificacion.md` | `task_type` es `clasificacion` |
 | `ml/regresion.md` | `task_type` es `regresion` |
 | `ml/metricas-y-evaluacion.md` | Siempre — métricas por tarea y comparación honesta de modelos |

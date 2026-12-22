@@ -30,8 +30,14 @@ def test_import_models_predict():
 
 def test_import_visualization():
     from {{ project_slug }}.visualization import visualize
+{% if ml_type == "series_temporales" %}
+    assert hasattr(visualize, "plot_series")
+    assert hasattr(visualize, "plot_acf_pacf")
+    assert hasattr(visualize, "plot_decomposition")
+{% else %}
     assert hasattr(visualize, "plot_distributions")
     assert hasattr(visualize, "plot_correlation_matrix")
+{% endif %}
 
 
 def test_import_utils_paths():
@@ -105,4 +111,33 @@ def test_preprocess_data_has_strategy_param():
     from {{ project_slug }}.features.build_features import preprocess_data
     sig = inspect.signature(preprocess_data)
     assert "strategy" in sig.parameters
+{% endif %}
+
+
+{% if ml_type == "series_temporales" %}
+def test_load_data_signature_ts():
+    from {{ project_slug }}.data.make_dataset import load_data
+    sig = inspect.signature(load_data)
+    assert "date_col" in sig.parameters
+    assert "freq" in sig.parameters
+
+
+def test_preprocess_data_signature_ts():
+    from {{ project_slug }}.features.build_features import preprocess_data
+    sig = inspect.signature(preprocess_data)
+    assert "seasonal_period" in sig.parameters
+
+
+def test_train_models_signature_ts():
+    from {{ project_slug }}.models.train_model import train_models
+    sig = inspect.signature(train_models)
+    assert "y_train" in sig.parameters
+    assert "seasonal_period" in sig.parameters
+
+
+def test_evaluate_models_signature_ts():
+    from {{ project_slug }}.models.predict_model import evaluate_models
+    sig = inspect.signature(evaluate_models)
+    assert "y_train" in sig.parameters
+    assert "forecast_horizon" in sig.parameters
 {% endif %}

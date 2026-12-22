@@ -2177,4 +2177,172 @@ def train_models(
 
 
 {{ load_models_macro() }}
+{% elif ml_type == "series_temporales" %}
+from typing import Any
+
+import numpy as np
+import joblib
+from loguru import logger
+from statsmodels.tsa.holtwinters import ExponentialSmoothing, SimpleExpSmoothing
+from statsmodels.tsa.arima.model import ARIMA
+
+from {{ project_slug }}.utils.paths import MODELS_DIR
+
+# Órdenes por defecto. Ajústalos a la estructura de tu serie (ACF/PACF).
+ARIMA_ORDER = (1, 1, 1)
+SARIMA_ORDER = (1, 1, 1)
+
+
+class _NaiveForecaster:
+    """Repite el último valor observado (baseline obligatorio para MASE)."""
+
+    def fit(self, y: Any) -> "_NaiveForecaster":
+        self.last_ = float(np.asarray(y, dtype=float)[-1])
+        return self
+
+    def forecast(self, steps: int) -> np.ndarray:
+        return np.full(int(steps), self.last_, dtype=float)
+
+
+class _SeasonalNaiveForecaster:
+    """Repite el último ciclo estacional observado."""
+
+    def __init__(self, period: int = 12) -> None:
+        self.period = max(1, int(period))
+
+    def fit(self, y: Any) -> "_SeasonalNaiveForecaster":
+        self.y_ = np.asarray(y, dtype=float)
+        self.period = max(1, min(self.period, len(self.y_)))
+        return self
+
+    def forecast(self, steps: int) -> np.ndarray:
+        season = self.y_[-self.period:]
+        reps = int(np.ceil(int(steps) / len(season)))
+        return np.tile(season, reps)[: int(steps)]
+
+
+class _MovingAverageForecaster:
+    """Media móvil del tramo final, mantenida constante."""
+
+    def __init__(self, window: int = 3) -> None:
+        self.window = max(1, int(window))
+
+    def fit(self, y: Any) -> "_MovingAverageForecaster":
+        self.y_ = np.asarray(y, dtype=float)
+        self.window = max(1, min(self.window, len(self.y_)))
+        return self
+
+    def forecast(self, steps: int) -> np.ndarray:
+        return np.full(
+            int(steps), float(self.y_[-self.window:].mean()), dtype=float
+        )
+
+
+def _fit_exponential_smoothing(y: np.ndarray, period: int) -> Any:
+    try:
+        if period > 1:
+            return ExponentialSmoothing(
+                y,
+                trend="add",
+                seasonal="add",
+                seasonal_periods=period,
+                initialization_method="estimated",
+            ).fit()
+        return ExponentialSmoothing(
+            y, trend="add", initialization_method="estimated"
+        ).fit()
+    except Exception as exc:
+        logger.warning(f"ExponentialSmoothing estacional falló ({exc}); suavizado simple.")
+        try:
+            return ExponentialSmoothing(
+                y, trend="add", initialization_method="estimated"
+            ).fit()
+        except Exception:
+            return SimpleExpSmoothing(y, initialization_method="estimated").fit()
+
+
+def _fit_arima(y: np.ndarray) -> Any:
+    try:
+        return ARIMA(y, order=ARIMA_ORDER).fit()
+    except Exception as exc:
+        logger.warning(f"ARIMA{ARIMA_ORDER} falló ({exc}); usando (1,0,0).")
+        return ARIMA(y, order=(1, 0, 0)).fit()
+
+
+def _fit_sarima(y: np.ndarray, period: int) -> Any:
+    if period <= 1:
+        return _fit_arima(y)
+    seasonal_order = (1, 1, 0, period)
+    try:
+        return ARIMA(y, order=SARIMA_ORDER, seasonal_order=seasonal_order).fit()
+    except Exception as exc:
+        logger.warning(f"SARIMA{seasonal_order} falló ({exc}); usando ARIMA.")
+        return _fit_arima(y)
+
+
+def _build_models(
+    y_train: Any,
+    seasonal_period: int = 12,
+    selected: str = "{{ ts_model }}",
+) -> dict[str, Any]:
+    """
+    Ajusta los modelos seleccionados sobre la serie de entrenamiento.
+
+    Todos los modelos expuestos comparten la interfaz `.forecast(steps)`,
+    que es la que consume predict_model.py.
+    """
+    y = np.asarray(y_train, dtype=float)
+    if len(y) < 3:
+        raise ValueError("Se necesitan al menos 3 observaciones para entrenar.")
+    period = max(1, int(seasonal_period))
+    print(
+        f"--> Ajustando modelos de series temporales "
+        f"(selección='{selected}', periodo={period})..."
+    )
+
+    models: dict[str, Any] = {}
+    if selected in ("todos", "Naive"):
+        models["Naive"] = _NaiveForecaster().fit(y)
+    if selected in ("todos", "SeasonalNaive"):
+        models["SeasonalNaive"] = _SeasonalNaiveForecaster(period).fit(y)
+    if selected in ("todos", "MovingAverage"):
+        models["MovingAverage"] = _MovingAverageForecaster(
+            period if period > 1 else 3
+        ).fit(y)
+    if selected in ("todos", "ExponentialSmoothing"):
+        models["ExponentialSmoothing"] = _fit_exponential_smoothing(y, period)
+    if selected in ("todos", "ARIMA"):
+        models["ARIMA"] = _fit_arima(y)
+    if selected in ("todos", "SARIMA"):
+        models["SARIMA"] = _fit_sarima(y, period)
+
+    if not models:
+        raise ValueError(f"No hay modelos que coincidan con '{selected}'.")
+    return models
+
+
+def train_models(
+    y_train: Any,
+    seasonal_period: int = 12,
+    selected: str = "{{ ts_model }}",
+) -> dict[str, Any]:
+    """
+    Entrena los modelos de series temporales y los guarda en models/.
+
+    Returns
+    -------
+    dict : {nombre_modelo: modelo_ajustado}
+    """
+    print("--> Entrenando modelos de series temporales...")
+    models = _build_models(y_train, seasonal_period, selected)
+
+    for name, model in models.items():
+        joblib.dump(model, MODELS_DIR / f"{name}.joblib")
+        print(f"      Guardado → {name}.joblib")
+
+    print(f"--> {len(models)} modelos guardados en {MODELS_DIR}")
+    return models
+
+
+{{ load_models_macro() }}
 {% endif %}

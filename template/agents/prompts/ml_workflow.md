@@ -29,6 +29,19 @@ data/interim/   models/ + reports/
 
 Modelos disponibles: {{ model_type }}
 
+{% elif ml_type == "series_temporales" %}
+### Series temporales — modelos clásicos
+| Paso | Comando | Agente |
+|------|---------|--------|
+| Entrenar y evaluar | `python main.py --pipeline` | `ml` (MASE) + `graph` (figuras) |
+| Forecast futuro | `python main.py --pipeline` | `ml` |
+
+Modelo: {{ ts_model }} | Periodo estacional: {{ seasonal_period }} | Horizonte: {{ forecast_horizon }}
+Métricas: RMSE, MAE, MAPE, sMAPE, MASE (ranking por MASE)
+Features: lags, medias/desviaciones móviles y calendario
+Split cronológico: el test siempre es el tramo final de la serie
+Modelos: naive, seasonal naive, media móvil, suavizado exponencial, ARIMA, SARIMA
+
 {% elif ml_type == "no_supervisado" %}
 ### No supervisado — Clustering
 | Paso | Comando | Agente |

@@ -5,6 +5,7 @@
 {% elif ml_type == 'no_supervisado' %}![ML Type](https://img.shields.io/badge/ML-Unsupervised%20Clustering-orange)
 {% elif ml_type == 'redes_neuronales' %}![ML Type](https://img.shields.io/badge/ML-Neural%20Networks%20{{ nn_model }}-orange)
 {% elif ml_type == 'hibrido' %}![ML Type](https://img.shields.io/badge/ML-Hybrid-orange)
+{% elif ml_type == 'series_temporales' %}![ML Type](https://img.shields.io/badge/ML-Time%20Series-orange)
 {% endif %}{% if use_mlflow %}![Tracking](https://img.shields.io/badge/Experiment%20Tracking-MLflow-blue?logo=mlflow)
 {% endif %}![Version](https://img.shields.io/badge/Version-{{ project_version }}-green)
 ![Author](https://img.shields.io/badge/Author-{{ project_author_name | replace(" ", "%20") | replace("-", "--") }}-blueviolet)
@@ -12,7 +13,7 @@
 
 > {{ project_description }}
 
-**Tipo de ML:** `{{ ml_type }}`{% if ml_type == "redes_neuronales" %} — arquitectura: `{{ nn_model }}`{% endif %}
+**Tipo de ML:** `{{ ml_type }}`{% if ml_type == "redes_neuronales" %} — arquitectura: `{{ nn_model }}`{% endif %}{% if ml_type == "series_temporales" %} — modelo: `{{ ts_model }}` · periodo: `{{ seasonal_period }}` · horizonte: `{{ forecast_horizon }}`{% endif %}
 **Autor:** {{ project_author_name }}
 **Versión:** {{ project_version }}{% if use_xgboost %} · XGBoost ✓{% endif %}{% if use_lightgbm %} · LightGBM ✓{% endif %}{% if use_catboost or model_type == 'CatBoost' %} · CatBoost ✓{% endif %}
 

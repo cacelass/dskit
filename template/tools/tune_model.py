@@ -513,6 +513,13 @@ _OBJECTIVES = {
 {% endif %}
 }
 
+{% elif ml_type == "series_temporales" %}
+# Los órdenes ARIMA/SARIMA se configuran en models/train_model.py: Optuna no
+# puede devolverlos al pipeline como best_params, así que no hay nada que
+# optimizar aquí.
+_MINIMIZE = True
+_OBJECTIVES: dict[str, Callable[..., float]] = {}
+
 {% endif %}  {# end ml_type branches #}
 
 # ---------------------------------------------------------------------------
@@ -549,6 +556,13 @@ def tune_models(
     -------
     dict[str, dict] : {nombre_modelo: mejores_params}
     """
+{% if ml_type == "series_temporales" %}
+    print(
+        "\n  Optuna no aplica a series temporales: los órdenes ARIMA/SARIMA "
+        "se configuran en models/train_model.py.\n"
+    )
+    return {}
+{% endif %}
     _artifacts = artifacts_dir or ARTIFACTS_DIR
     _reports   = reports_dir   or REPORTS_DIR
     _artifacts.mkdir(parents=True, exist_ok=True)

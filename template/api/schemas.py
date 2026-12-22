@@ -12,10 +12,21 @@ class PredictRequest(BaseModel):
     """Cuerpo de la petición POST /predict."""
 
     features: dict[str, Any] = Field(
+{% if ml_type == "series_temporales" %}
+        default_factory=dict,
+{% else %}
         ...,
+{% endif %}
         description="Diccionario feature_name → valor. Debe incluir todas las columnas de entrada.",
         json_schema_extra={"example": {"feat_0": 1.2, "feat_1": -0.5, "feat_2": 3.1}},
     )
+{% if ml_type == "series_temporales" %}
+    horizon: int = Field(
+        12,
+        ge=1,
+        description="Número de pasos futuros a predecir",
+    )
+{% endif %}
 
 
 {% if ml_type == "supervisado" or ml_type == "hibrido" %}
@@ -58,6 +69,14 @@ class PredictResponse(BaseModel):
     )
 {% endif %}
     model_name: str = Field(..., description="Arquitectura de red usada")
+
+{% elif ml_type == "series_temporales" %}
+class PredictResponse(BaseModel):
+    """Respuesta del endpoint POST /predict."""
+
+    forecast: list[float] = Field(..., description="Valores futuros predichos")
+    horizon: int = Field(..., description="Número de pasos predichos")
+    model_name: str = Field(..., description="Modelo de series temporales usado")
 {% endif %}
 
 

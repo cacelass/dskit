@@ -106,13 +106,12 @@ BASE: list[dict] = [
         "python-version": "3.12",
     },
     {
-        "label": "nn-transformer-clf",
-        "ml_type": "redes_neuronales",
-        "task_type": "clasificacion",
-        "nn_model": "Transformer",
-        "optimizer_type": "AdamW",
-        "nn_loss_fn": "Auto",
-        "python-version": "3.10",
+        "label": "ts-clasico",
+        "ml_type": "series_temporales",
+        "ts_model": "todos",
+        "seasonal_period": 12,
+        "forecast_horizon": 12,
+        "python-version": "3.12",
     },
 ]
 
@@ -140,7 +139,7 @@ FLAGS: dict[str, dict] = {
 
 #: Presupuesto de coste por combo. Los de red neuronal arrancan con torch ya
 #: encima, asi que admiten menos carga adicional.
-PRESUPUESTO = {"redes_neuronales": 2, "supervisado": 5, "hibrido": 5, "no_supervisado": 5}
+PRESUPUESTO = {"redes_neuronales": 2, "supervisado": 5, "hibrido": 5, "no_supervisado": 5, "series_temporales": 5}
 
 
 def construir() -> list[dict]:

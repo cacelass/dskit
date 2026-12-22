@@ -27,11 +27,14 @@ uv run python -m agents --json run harness next
 uv run python -m agents --json run plan scope        # → responde con scope_answer
 uv run python -m agents --json run plan scope_commit # escribe el spec y siembra el backlog
 
-# 3. Abre la feature: la marca in_progress y vuelca sus criterios en current.md
-uv run python -m agents --json run harness start --id <FEATURE-ID>
+# 3. Abre la feature: la marca in_progress, le pone dueño y vuelca sus
+#    criterios en harness/progress/current-<ID>.md. Declara con --files lo
+#    que vas a tocar: es lo que decide si se puede paralelizar.
+uv run python -m agents --json run harness start --id <FEATURE-ID> \
+  --files "<ruta1>;<ruta2>"
 
-# 3b. Reclama los ficheros que tocará. Si otro feature ya los reclama,
-#     harness lo rechaza: son los que deciden si se puede paralelizar.
+# 3b. Si abriste sin --files, reclama después. Si otro feature activo ya los
+#     reclama, harness lo rechaza.
 uv run python -m agents --json run harness claim --id <FEATURE-ID> \
   --files "<ruta1>;<ruta2>"
 
@@ -67,6 +70,7 @@ backlog, después se implementa.
 | Hay que entender código o datos antes de tocar nada | `explorer` | solo lectura |
 | Criterios claros, hay que escribir código y tests | `implementer` | escritura |
 | El implementer ha terminado | `reviewer` | **siempre, sin excepción** |
+| Varias features terminadas y revisadas a la vez | `integrator` | prepara el cierre, no cierra |
 | El reviewer rechaza | `implementer` otra vez, con el feedback | escritura |
 | El reviewer rechaza 3 veces | **para** — `harness` bloquea la feature y te escala | — |
 | Acción suelta que no abre feature (un commit, un lint) | `orquestador` | ejecución |
@@ -76,11 +80,31 @@ Si una feature toca dos áreas independientes (p.ej. datos y API), lanza dos
 claim` registra qué ficheros toca cada feature y rechaza el solapamiento — un
 recurso, un dueño.
 
+## Cerrar un lote paralelo (`integrator`)
+
+Con ≥2 features `in_progress` terminadas por los implementers y revisadas, no
+cierres una a una a ciegas: lanza `integrator` antes de tocar `harness finish`.
+
+- **Le das:** los IDs del lote, sus rutas tocadas y el id del informe.
+- **Te devuelve:** claims cuadrados contra el diff real, la puerta combinada
+  (`harness gate`) ejecutada una vez y el orden de cierre (dependencias
+  primero; sin solape después) con evidencia y precondiciones por feature.
+- **No hace tu trabajo:** no revisa (reviewer), no decide prioridad ni cierra
+  (tú) y no implementa (implementer). Tú ejecutas después `harness finish`
+  feature a feature en el orden que propone.
+
 ## Reglas de contexto
 
 - **No heredes contexto.** Al lanzar un subagente dale solo: el ID de la
   feature, sus criterios y las rutas que necesita. Nada más. Un subagente con
   el contexto lleno rinde peor que uno que arranca limpio.
+- **Cada worker arranca en sesión limpia.** A un subagente se le pasan rutas y
+  criterios, nunca el contenido del informe de otro agente: lo que produce se
+  registra con `harness record` y se lee del fichero.
+- **Al reviewer, pásale el mapa del diff.** Con varias features abiertas,
+  `git diff` mezcla cambios: dale el ID, los criterios y las rutas tocadas
+  (`touched_files` o `--changes`) para que revise `git diff -- <rutas>` en vez
+  de adivinar qué es suyo.
 - **Ordena por escrito.** Todo subagente termina guardando su informe:
   `run harness record --agent <explorer|implementer|reviewer> --id <ID> --content "<informe>"`.
 - **No repitas lo que ya está en un fichero.** Pasa la **ruta** del informe al
@@ -143,7 +167,7 @@ No las mezcles — cada una tiene su plazo y su dueño:
 
 | Dónde | Qué va ahí | Dueño |
 |-------|------------|-------|
-| `harness/progress/` | La feature en curso y el histórico de lo cerrado | `harness` |
+| `harness/progress/` | Las features en curso y el histórico de lo cerrado | `harness` |
 | `agents/workspace/memory/` | Trayectorias de ejecución de agentes | `memory` |
 | `docs/vault/` | Conocimiento estable del proyecto y sus datos | `knowledge` |
 

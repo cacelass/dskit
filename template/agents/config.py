@@ -85,6 +85,9 @@ class ProjectConfig:
     model_type: str = "todos"
     cluster_model: str = "todos"
     nn_model: str = "MLP"
+    ts_model: str = "todos"
+    seasonal_period: int = 12
+    forecast_horizon: int = 12
 
     use_mlflow: bool = False
     use_monitoring: bool = False

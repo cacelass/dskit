@@ -41,6 +41,9 @@ DEFAULTS = dict(
     proyecto_perfil="estandar",
     model_type="todos",
     cluster_model="todos",
+    ts_model="todos",
+    seasonal_period=12,
+    forecast_horizon=12,
     nn_model="MLP",
     optimizer_type="AdamW",
     nn_loss_fn="Auto",
@@ -117,6 +120,7 @@ DRIVERS = ["ml_type"]
 _SUP_HIB = {"supervisado", "hibrido"}
 _SOLO_SUP_HIB = ("model_type", "use_shap", "use_xgboost", "use_lightgbm", "use_catboost")
 _SOLO_NN = ("nn_model", "optimizer_type", "nn_loss_fn", "use_calibration")
+_SOLO_TS = ("ts_model", "seasonal_period", "forecast_horizon")
 
 
 def aplica(var: str, combo: dict) -> bool:
@@ -130,8 +134,10 @@ def aplica(var: str, combo: dict) -> bool:
         return ml == "no_supervisado"
     if var in _SOLO_NN:
         return ml == "redes_neuronales"
+    if var in _SOLO_TS:
+        return ml == "series_temporales"
     if var == "task_type":
-        return ml != "no_supervisado"
+        return ml not in ("no_supervisado", "series_temporales")
     if var == "use_conformal":
         return ml in _SUP_HIB or ml == "redes_neuronales"
     return True
@@ -266,7 +272,7 @@ def validate_claude_mirror() -> list[str]:
     proyecto y nadie se entera. Este check lo impide.
     """
     problems: list[str] = []
-    for nombre in ("lider", "explorer", "implementer", "reviewer"):
+    for nombre in ("lider", "explorer", "implementer", "reviewer", "integrator"):
         fuente = BASE / ".opencode" / "agents" / f"{nombre}.md"
         espejo = BASE / ".claude" / "agents" / f"{nombre}.md"
         if not fuente.exists():

@@ -164,6 +164,11 @@ class BaseAgent(ABC):
             )
 
         confirmado = bool(kwargs.pop("confirm", False))
+        if confirmado and "yes" in inspect.signature(available[action]).parameters:
+            # `--yes` de la CLI llega aquí como confirm. Las acciones que
+            # distinguen "lo pide el dueño" de "lo autoriza un humano" (finish y
+            # block del arnés) reciben además yes=True; el resto no cambia.
+            kwargs.setdefault("yes", True)
         confirm_string = kwargs.pop("confirm_string", None)
 
         needs_confirm = not confirmado and permissions.requiere_confirmacion(self.name, action, kwargs)

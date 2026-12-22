@@ -59,12 +59,13 @@ project_description:
 # --- Tipo de ML ---
 ml_type:
   type: str
-  help: "Tipo de ML: supervisado | no_supervisado | redes_neuronales | hibrido"
+  help: "Tipo de ML: supervisado | no_supervisado | redes_neuronales | hibrido | series_temporales"
   choices:
     - supervisado
     - no_supervisado
     - redes_neuronales
     - hibrido
+    - series_temporales
   default: supervisado
 
 # --- Tipo de tarea (clasificacion o regresion) ---
@@ -160,6 +161,35 @@ cluster_model:
     - Birch
   default: todos
   when: "{{ ml_type == 'no_supervisado' }}"
+
+# --- Modelo de series temporales (solo series_temporales) ---
+ts_model:
+  type: str
+  help: "todos = entrena y compara todos | otro = solo ese modelo"
+  choices:
+    - todos
+    - Naive
+    - SeasonalNaive
+    - MovingAverage
+    - ExponentialSmoothing
+    - ARIMA
+    - SARIMA
+  default: todos
+  when: "{{ ml_type == 'series_temporales' }}"
+
+# --- Estacionalidad (solo series_temporales) ---
+seasonal_period:
+  type: int
+  help: "Periodo estacional (12 = mensual anual, 7 = diario semanal, 24 = horario diario, 1 = sin estacionalidad)"
+  default: 12
+  when: "{{ ml_type == 'series_temporales' }}"
+
+# --- Horizonte de predicción (solo series_temporales) ---
+forecast_horizon:
+  type: int
+  help: "Número de pasos futuros a predecir"
+  default: 12
+  when: "{{ ml_type == 'series_temporales' }}"
 
 # --- Monitoring ---
 use_monitoring:
@@ -396,6 +426,9 @@ _tasks:
     && uv run python -c 'import sklearn; print("scikit-learn OK")'
     {% if ml_type == 'redes_neuronales' %}
     && uv run python -c 'import torch; print("torch", torch.__version__)'
+    {% endif %}
+    {% if ml_type == 'series_temporales' %}
+    && uv run python -c 'import statsmodels; print("statsmodels", statsmodels.__version__)'
     {% endif %}
     {% if graphify_mode != 'no' %}
     && uv run python -c 'import importlib.metadata as m; import graphify; print("graphify", m.version("graphifyy"))'

@@ -249,3 +249,44 @@ def test_strategy_kmeans_features_shape(patch_paths):
     X_new, _ = _strategy_kmeans_features(X, y, n_clusters=4, random_state=42)
     assert X_new.shape == (100, 5 + 4 + 1)
 {% endif %}
+
+
+{% if ml_type == "series_temporales" %}
+from {{ project_slug }}.features.build_features import preprocess_data
+
+
+def test_preprocess_data_returns_train_test_features(df_series, patch_paths):
+    """preprocess_data debe devolver train, test y la lista de features."""
+    train_df, test_df, feature_cols = preprocess_data(
+        df_series, target_col="target", seasonal_period=12
+    )
+    assert len(train_df) > len(test_df)
+    assert len(feature_cols) > 0
+    assert "lag_1" in feature_cols
+    assert "roll_mean_12" in feature_cols
+    assert "month" in feature_cols
+    assert list(train_df.columns) == list(test_df.columns)
+
+
+def test_preprocess_data_temporal_split_is_chronological(df_series, patch_paths):
+    """El test debe ser el tramo final de la serie, sin shuffle."""
+    train_df, test_df, _ = preprocess_data(
+        df_series, target_col="target", seasonal_period=12
+    )
+    assert train_df["date"].max() < test_df["date"].min()
+
+
+def test_preprocess_data_saves_artifacts(df_series, patch_paths):
+    """Debe guardar train/test/series y los artefactos de configuración."""
+    preprocess_data(df_series, target_col="target", seasonal_period=12)
+    for name in ("train.csv", "test.csv", "series.csv"):
+        assert (patch_paths["PROCESSED_DATA_DIR"] / name).exists()
+    assert (patch_paths["ARTIFACTS_DIR"] / "feature_names.joblib").exists()
+    assert (patch_paths["ARTIFACTS_DIR"] / "ts_config.joblib").exists()
+
+
+def test_preprocess_data_requires_date_column(df_series, patch_paths):
+    """Sin columna de fecha debe lanzar ValueError."""
+    with pytest.raises(ValueError, match="columna de fecha"):
+        preprocess_data(df_series.drop(columns=["date"]), target_col="target")
+{% endif %}

@@ -155,5 +155,13 @@ def test_tune_models_clustering_guarda_joblib(patch_paths):
     path = patch_paths["ARTIFACTS_DIR"] / "best_params_KMeans.joblib"
     assert path.exists()
 {% endif %}
+
+
+{% elif ml_type == "series_temporales" %}
+def test_tune_models_series_temporales_noop(patch_paths):
+    """Optuna no aplica a series temporales: devuelve un dict vacío."""
+    from tools.tune_model import tune_models
+    result = tune_models([1.0, 2.0, 3.0, 4.0], n_trials=1)
+    assert result == {}
 {% endif %}
 {% endif %}

@@ -276,3 +276,36 @@ def test_plot_umap_skips_if_not_installed(patch_paths, capsys):
     except ImportError:
         pytest.skip("umap-learn no instalado (comportamiento esperado en entorno sin GPU/umap)")
 {% endif %}
+
+
+{% if ml_type == "series_temporales" %}
+from {{ project_slug }}.visualization.visualize import (
+    plot_series,
+    plot_acf_pacf,
+    plot_decomposition,
+)
+
+
+def test_plot_series_saves_png(df_series, patch_paths):
+    plot_series(df_series, target_col="target", date_col="date")
+    assert (patch_paths["FIGURES_DIR"] / "series.png").exists()
+
+
+def test_plot_acf_pacf_saves_png(df_series, patch_paths):
+    plot_acf_pacf(df_series["target"])
+    assert (patch_paths["FIGURES_DIR"] / "acf_pacf.png").exists()
+
+
+def test_plot_decomposition_saves_png(df_series, patch_paths):
+    plot_decomposition(df_series, target_col="target", date_col="date", period=12)
+    assert (patch_paths["FIGURES_DIR"] / "decomposition.png").exists()
+
+
+def test_plot_decomposition_skips_short_series(patch_paths):
+    df = pd.DataFrame({
+        "date": pd.date_range("2020-01-01", periods=8, freq="MS"),
+        "target": np.arange(8, dtype=float),
+    })
+    plot_decomposition(df, target_col="target", date_col="date", period=12)
+    assert not (patch_paths["FIGURES_DIR"] / "decomposition.png").exists()
+{% endif %}

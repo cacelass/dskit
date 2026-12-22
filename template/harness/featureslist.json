@@ -86,6 +86,15 @@
         "El resultado se compara con el rango que reporta la literatura en RESEARCH-001",
         "make test pasa y la cobertura no baja"
       ],
+{% elif ml_type == "series_temporales" %}      "title": "Baseline de series temporales evaluado",
+      "description": "Entrenar los modelos clásicos de series temporales con un split cronológico honesto y registrar RMSE, MAE, MAPE, sMAPE y MASE. No complicar el modelo hasta batir al naive.",
+      "acceptance_criteria": [
+        "python main.py --pipeline se ejecuta sin errores y guarda los modelos en models/",
+        "El split es cronológico: el test es el tramo final de la serie, sin shuffle",
+        "El ranking de modelos está ordenado por MASE y queda en reports/resultados_modelos.csv",
+        "python main.py --pipeline genera reports/forecast_future.csv para el horizonte configurado",
+        "make test pasa y la cobertura no baja"
+      ],
 {% else %}      "title": "Baseline entrenado y evaluado",
       "description": "Entrenar el modelo baseline con validación honesta (split o CV sin fugas) y registrar las métricas de {{ task_type }}. No optimizar nada hasta tener este número de referencia.",
       "acceptance_criteria": [

@@ -78,12 +78,13 @@ Las tres memorias del proyecto no se solapan, cada una tiene su plazo:
 
 | Soporte | Dueño | Alcance |
 |---------|-------|---------|
-| `harness/progress/` | `harness` | La feature en curso y el histórico de features |
+| `harness/progress/` | `harness` | Las features en curso y el histórico de features |
 | `agents/workspace/memory/` | `memory` | Trayectorias de ejecución de agentes |
 | `docs/vault/` | `knowledge` | Conocimiento estable del proyecto y sus datos |
 
 Si un agente Python necesita saber en qué se está trabajando, LEE
-`harness/progress/current.md` — no lo escribe.
+`harness/progress/current.md` (índice) y `harness/progress/current-<ID>.md`
+(estado vivo) — no los escribe.
 """
 
 from __future__ import annotations
@@ -551,7 +552,7 @@ CONTRACTS: dict[str, Contract] = {
         role="Dueño mecánico del arnés: mantiene el backlog y el progreso, y ejecuta la puerta init.sh.",
         can=(
             "leer y actualizar harness/featureslist.json (abrir, cerrar, bloquear y añadir features)",
-            "escribir harness/progress/current.md y añadir entradas a harness/progress/history.md",
+            "escribir harness/progress/current-<ID>.md por feature y regenerar el índice harness/progress/current.md, y añadir entradas a harness/progress/history.md",
             "guardar los informes de los subagentes en harness/progress/<agente>-<FEATURE-ID>.md",
             "ejecutar ./init.sh y devolver el veredicto estructurado",
             "aplicar la rúbrica de la puerta al cerrar (agents/rubric.py, GATE-1..4): "
@@ -564,6 +565,12 @@ CONTRACTS: dict[str, Contract] = {
             "dos features no pueden reclamar el mismo fichero — un recurso, un dueño",
             "ordenar las features elegibles por cuántas dependen de cada una "
             "(prioridad de desbloqueo: más dependientes primero)",
+            "serializar las escrituras del backlog con un lock y escritura atómica: "
+            "varios agentes a la vez no pierden estados",
+            "mantener varias features abiertas a la vez mientras no compartan ficheros "
+            "(owner, next --worker, assign)",
+            "validar el grafo de dependencias del backlog: referencias rotas, ciclos, "
+            "bloqueos innecesarios y features aisladas",
         ),
         cannot=(
             "decidir QUÉ feature toca ni cómo implementarla → eso lo razonan los agentes "
@@ -574,6 +581,7 @@ CONTRACTS: dict[str, Contract] = {
             "cerrar una feature con el reviewer en rechazo → GATE-3, devuelve needs",
             "cerrar una feature con certeza baja salvo verificación explícita → devuelve needs",
             "dejar que dos features reclamen el mismo fichero → claim devuelve needs",
+            "cerrar o bloquear una feature de otro worker sin autorización humana → devuelve needs",
         ),
         needs=("el id de la feature", "la evidencia real de verificación para cerrarla"),
         owns=("harness/featureslist.json", "harness/progress/", "harness/memory.md",

@@ -15,18 +15,29 @@ init.sh → harness/progress/ → harness/featureslist.json → explorer → imp
 | Paso | Comando | Quién | Verificación |
 |------|---------|-------|-------------|
 | Puerta | `run harness gate` (o `make init`) | `harness` | `success=true` = se puede trabajar |
-| Elegir | `run harness next` | `harness` | retoma lo abierto o la primera con deps en `done` (más dependientes primero) |
-| Abrir | `run harness start --id <ID>` | `harness` | criterios volcados en `current.md` |
+| Elegir | `run harness next [--worker <id>]` | `harness` | retoma lo abierto o la primera con deps en `done` (más dependientes primero); con worker, no roba lo de otro |
+| Abrir | `run harness start --id <ID> [--files "r1;r2"]` | `harness` | criterios en `current-<ID>.md`; rechaza solo el solape real |
+| Repartir | `run harness assign --workers "w1;w2" [--count N]` | `harness` | varias features abiertas, una por worker, sin solape |
 | Reclamar | `run harness claim --id <ID> --files "<ruta1>;<ruta2>"` | `harness` | registra qué ficheros toca; rechaza si otro feature activo ya los reclama |
 | Investigar | subagente `explorer` (solo lectura) | `explorer` | `run harness record --agent explorer` |
 | Descomponer | `run plan brief --text "<feature>"` | `plan` | orden de trabajo con pasos y agentes |
 | Implementar | subagente `implementer` | `implementer` | código + tests + `harness record` |
 | Revisar | subagente `reviewer` | `reviewer` | `harness gate` en verde + criterios uno a uno |
-| Cerrar | `run harness finish --id <ID> --evidence "..."` | `harness` | **rechaza** si la puerta falla o no hay evidencia |
+| Integrar | subagente `integrator` (lotes paralelos) | `integrator` | claims contra el diff, puerta combinada, orden de cierre |
+| Cerrar | `run harness finish --id <ID> --evidence "..."` | `harness` | **rechaza** si la puerta falla o no hay evidencia; solo su owner o `--yes` |
 | Commit del cierre | `run git commit_feature --id <ID> --title "..." [--dry-run true]` | `git` | bump + CHANGELOG + commit, con confirmación del usuario |
 
 El `lider` decide en qué orden pasa todo esto; `harness` lo ejecuta. Ningún
 agente edita `harness/featureslist.json` ni `harness/progress/` a mano.
+
+**Varios agentes a la vez.** El arnés ya no es de un solo vuelo: varias
+features pueden estar `in_progress` mientras no compartan ficheros. Todo
+cambio del backlog pasa por un lock (`harness/.backlog.lock`) y una escritura
+atómica; `current.md` es el índice y cada feature tiene su `current-<ID>.md`.
+`next --worker` y `assign` reparten trabajo sin que dos workers se pisen, y
+`finish`/`block` solo los hace el `owner` (o un humano con `--yes`). Si el
+backlog tiene ficheros compartidos por dos features abiertas, `status` e
+`init.sh` lo avisan.
 
 **Ficheros que se tocan.** Al abrir una feature, el líder reclama con
 `harness claim` las rutas que esa feature va a tocar (`touched_files`).
@@ -58,6 +69,8 @@ Es la semilla para paralelizar sin pisarse.
   feature, sus criterios y las rutas. Nada más.
 - No releas el repositorio en cada subagente. `harness/progress/` existe justo para eso.
 - No pases el contenido de un informe de subagente a otro: pasa la **ruta**.
+- Cada worker arranca en sesión limpia: nunca le pases la narrativa de otro
+  agente, solo rutas, criterios y el diff acotado a sus `touched_files`.
 
 ## Protocolo §1 — informes compactos de subagente (ahorro de tokens)
 
@@ -119,7 +132,7 @@ El arnés decide y verifica; el trabajo determinista lo hacen los agentes:
 
 | Necesidad del arnés | Agente | Acción |
 |---------------------|--------|--------|
-| Backlog y progreso (todo cambio de estado) | `harness` | `status`, `next`, `start`, `claim`, `release`, `finish`, `block`, `record`, `add`, `gate` |
+| Backlog y progreso (todo cambio de estado) | `harness` | `status`, `next`, `start`, `claim`, `release`, `assign`, `finish`, `block`, `record`, `add`, `gate`, `validate_graph` |
 | Descomponer una feature en pasos | `plan` | `brief`, `answer`, `execute` |
 | Comprobar que la suite pasa | `test` | `run_tests`, `coverage_summary` |
 | Revisar el código de una feature | `review` | `review_package` |
@@ -148,7 +161,8 @@ uv run python -m agents --json run review review_package
 | `AGENTS.md` | humano | Protocolo y reglas del juego |
 | `init.sh` | humano + `reviewer` | La puerta. El reviewer puede endurecerla |
 | `harness/featureslist.json` | `harness` | Backlog con criterios de aceptación |
-| `harness/progress/current.md` | `harness` | Feature en curso |
+| `harness/progress/current.md` | `harness` | Índice de lo que está `in_progress` |
+| `harness/progress/current-<ID>.md` | `harness` | Estado vivo de cada feature abierta |
 | `harness/progress/history.md` | `harness` | Append-only de lo cerrado |
 | `harness/progress/<agente>-<ID>.md` | `harness` (vía `record`) | Resultado de una ejecución |
 | `.opencode/agents/*.md` | cada agente | Su propia definición (automejorable) |

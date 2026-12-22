@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import stat
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -89,14 +91,30 @@ def test_status_con_json_corrupto_falla(context):
     assert "JSON válido" in result.message
 
 
-def test_status_avisa_de_dos_in_progress(harness):
+def test_status_no_avisa_si_varias_in_progress_no_se_solapan(harness):
     doc = json.loads((harness.ctx.root / "harness" / "featureslist.json").read_text())
     doc["features"][0]["status"] = "in_progress"
+    doc["features"][0]["touched_files"] = ["src/a.py"]
     doc["features"][1]["status"] = "in_progress"
+    doc["features"][1]["touched_files"] = ["src/b.py"]
     (harness.ctx.root / "harness" / "featureslist.json").write_text(json.dumps(doc))
     result = harness.status()
     assert result.success
-    assert any("in_progress a la vez" in w for w in result.warnings)
+    assert result.warnings == []
+    assert result.data["conflicts"] == {}
+
+
+def test_status_avisa_si_varias_in_progress_comparten_ficheros(harness):
+    doc = json.loads((harness.ctx.root / "harness" / "featureslist.json").read_text())
+    doc["features"][0]["status"] = "in_progress"
+    doc["features"][0]["touched_files"] = ["src/x.py"]
+    doc["features"][1]["status"] = "in_progress"
+    doc["features"][1]["touched_files"] = ["src/x.py"]
+    (harness.ctx.root / "harness" / "featureslist.json").write_text(json.dumps(doc))
+    result = harness.status()
+    assert result.success
+    assert any("comparten ficheros" in w for w in result.warnings)
+    assert result.data["conflicts"] == {"src/x.py": ["A-001", "B-001"]}
 
 
 def test_next_respeta_dependencias(harness):
@@ -158,9 +176,11 @@ def test_start_marca_in_progress_y_escribe_current(harness):
     assert result.success
     doc = json.loads((harness.ctx.root / "harness" / "featureslist.json").read_text())
     assert doc["features"][0]["status"] == "in_progress"
-    current = (harness.ctx.root / "harness" / "progress" / "current.md").read_text()
+    current = (harness.ctx.root / "harness" / "progress" / "current-A-001.md").read_text()
     assert "A-001" in current
     assert "c1" in current and "c2" in current
+    indice = (harness.ctx.root / "harness" / "progress" / "current.md").read_text()
+    assert "A-001" in indice
 
 
 def test_start_sin_id_pide_el_id(harness):
@@ -173,9 +193,17 @@ def test_start_de_feature_inexistente_falla(harness):
     assert not harness.start(id="NO-EXISTE").success
 
 
-def test_start_bloquea_si_ya_hay_otra_abierta(harness):
-    harness.start(id="A-001")
-    result = harness.start(id="B-001")
+def test_start_permite_varias_sin_solape(harness):
+    harness.add(id="C-001", title="Tercera", criteria="c")
+    assert harness.start(id="A-001", files="src/a.py").success
+    result = harness.start(id="C-001", files="src/b.py")
+    assert result.success
+
+
+def test_start_rechaza_el_solape_real(harness):
+    harness.add(id="C-001", title="Tercera", criteria="c")
+    harness.start(id="A-001", files="src/x.py")
+    result = harness.start(id="C-001", files="src/x.py")
     assert not result.success
     assert "A-001" in result.message
 
@@ -376,13 +404,14 @@ def test_finish_cierra_y_escribe_historial(harness):
     assert "src/x.py" in history
 
 
-def test_finish_deja_current_en_idle(harness):
+def test_finish_retira_la_feature_del_indice(harness):
     _write_gate(harness.ctx.root, GATE_OK)
     harness.start(id="A-001")
+    assert (harness.ctx.root / "harness" / "progress" / "current-A-001.md").exists()
     harness.finish(id="A-001", evidence="pytest: 3 passed, 0 failed en 0.4s")
     current = (harness.ctx.root / "harness" / "progress" / "current.md").read_text()
-    assert "idle" in current
     assert "A-001" not in current
+    assert not (harness.ctx.root / "harness" / "progress" / "current-A-001.md").exists()
 
 
 def test_finish_desbloquea_la_dependiente(harness):
@@ -640,7 +669,7 @@ def test_approve_abre_feature_solo_desde_spec_ready(harness):
 
     doc = json.loads((harness.ctx.root / "harness" / "featureslist.json").read_text())
     assert doc["features"][0]["status"] == "in_progress"
-    current = (harness.ctx.root / "harness" / "progress" / "current.md").read_text()
+    current = (harness.ctx.root / "harness" / "progress" / "current-A-001.md").read_text()
     assert "features/A-001.feature" in current
 
 
@@ -862,3 +891,272 @@ def test_antecedentes_devuelve_el_resumen_del_packet(harness):
     resumen = _packet_resumen(packet)
     assert "implementado@FEAT-007" in resumen
     assert "0.95" in resumen
+
+
+# -- varios agentes a la vez: estado por feature -------------------------------
+def _backlog(harness) -> dict:
+    return json.loads((harness.ctx.root / "harness" / "featureslist.json").read_text())
+
+
+def _write_backlog(harness, doc: dict) -> None:
+    (harness.ctx.root / "harness" / "featureslist.json").write_text(json.dumps(doc))
+
+
+def test_migra_un_current_previo_a_current_por_feature(harness):
+    viejo = (
+        "# Tarea actual\n\n**Feature:** A-001\n**Estado:** in_progress\n"
+        "**Iniciada:** 2026-01-01\n**Responsable:** implementer\n\n"
+        "## Objetivo\n\nla tarea en curso\n"
+    )
+    (harness.ctx.root / "harness" / "progress" / "current.md").write_text(viejo)
+
+    assert harness.status().success
+
+    migrado = (harness.ctx.root / "harness" / "progress" / "current-A-001.md").read_text()
+    assert "la tarea en curso" in migrado
+    indice = (harness.ctx.root / "harness" / "progress" / "current.md").read_text()
+    assert "A-001" in indice
+    assert "**Feature:** A-001" not in indice
+
+
+def test_abrir_otra_no_pisa_el_estado_de_la_primera(harness):
+    harness.add(id="C-001", title="Tercera", criteria="c")
+    harness.start(id="A-001", files="a.py")
+    vivo_antes = (harness.ctx.root / "harness" / "progress" / "current-A-001.md").read_text()
+
+    harness.start(id="C-001", files="b.py")
+
+    vivo_despues = (harness.ctx.root / "harness" / "progress" / "current-A-001.md").read_text()
+    assert vivo_antes == vivo_despues
+    indice = (harness.ctx.root / "harness" / "progress" / "current.md").read_text()
+    assert "A-001" in indice and "C-001" in indice
+
+
+def test_cerrar_una_no_pisa_el_indice_de_la_otra(harness):
+    _write_gate(harness.ctx.root, GATE_OK)
+    harness.add(id="C-001", title="Tercera", criteria="c")
+    harness.start(id="A-001", files="a.py")
+    harness.start(id="C-001", files="b.py")
+    harness.record(agent="reviewer", id="A-001", verdict="aprobado",
+                   content="Certeza: 0.9\nVeredicto: aprobado")
+
+    assert harness.finish(id="A-001", evidence="7 passed, 0 failed in 0.42s").success
+
+    indice = (harness.ctx.root / "harness" / "progress" / "current.md").read_text()
+    assert "C-001" in indice and "A-001" not in indice
+    assert (harness.ctx.root / "harness" / "progress" / "current-C-001.md").exists()
+    assert not (harness.ctx.root / "harness" / "progress" / "current-A-001.md").exists()
+
+
+# -- next --worker y assign ---------------------------------------------------
+def test_next_worker_retoma_lo_suyo(harness):
+    harness.start(id="A-001", owner="w1")
+    result = harness.next(worker="w1")
+    assert result.success
+    assert result.data["id"] == "A-001"
+    assert "Retoma" in result.message
+
+
+def test_next_worker_no_roba_lo_abierto_por_otro(harness):
+    harness.add(id="C-001", title="Tercera", criteria="c")
+    harness.start(id="A-001", owner="w1", files="a.py")
+    result = harness.next(worker="w2")
+    assert result.success
+    assert result.data["id"] == "C-001"
+
+
+def test_next_worker_no_ofrece_lo_que_solapa(harness):
+    harness.add(id="C-001", title="Tercera", criteria="c")
+    doc = _backlog(harness)
+    doc["features"][0]["status"] = "in_progress"
+    doc["features"][0]["touched_files"] = ["src/x.py"]
+    doc["features"][2]["touched_files"] = ["src/x.py"]
+    _write_backlog(harness, doc)
+    result = harness.next(worker="w2")
+    assert result.success
+    assert "id" not in (result.data or {})
+    assert result.data["in_progress"] == ["A-001"]
+
+
+def test_next_sin_worker_sigue_retomando_lo_abierto(harness):
+    harness.start(id="A-001", owner="w1")
+    result = harness.next()
+    assert result.success
+    assert result.data["id"] == "A-001"
+
+
+def test_assign_reparte_entre_workers(harness):
+    harness.add(id="C-001", title="Tercera", criteria="c")
+    result = harness.assign(workers="w1;w2", count=2)
+    assert result.success
+    assert [a["worker"] for a in result.data["assigned"]] == ["w1", "w2"]
+    abiertas = {f["id"]: f for f in _backlog(harness)["features"] if f["status"] == "in_progress"}
+    assert set(abiertas) == {"A-001", "C-001"}
+    assert abiertas["A-001"]["owner"] == "w1"
+    assert abiertas["C-001"]["owner"] == "w2"
+    for fid in abiertas:
+        assert (harness.ctx.root / "harness" / "progress" / f"current-{fid}.md").exists()
+
+
+def test_assign_no_reparte_con_solape(harness):
+    harness.add(id="C-001", title="Tercera", criteria="c")
+    doc = _backlog(harness)
+    doc["features"][0]["status"] = "in_progress"
+    doc["features"][0]["touched_files"] = ["src/x.py"]
+    doc["features"][2]["touched_files"] = ["src/x.py"]
+    _write_backlog(harness, doc)
+    result = harness.assign(workers="w1", count=1)
+    assert result.success
+    assert result.data["assigned"] == []
+    assert result.data["skipped"][0]["id"] == "C-001"
+    assert any("C-001" in w for w in result.warnings)
+
+
+# -- cierre con dueño ---------------------------------------------------------
+def test_finish_solo_lo_hace_el_owner(harness):
+    _write_gate(harness.ctx.root, GATE_OK)
+    harness.start(id="A-001", owner="w1")
+
+    denegado = harness.finish(
+        id="A-001", evidence="7 passed, 0 failed in 0.42s", owner="w2",
+    )
+    assert not denegado.success
+    assert denegado.needs
+    assert _backlog(harness)["features"][0]["status"] == "in_progress"
+
+    autorizado = harness.finish(
+        id="A-001", evidence="7 passed, 0 failed in 0.42s", owner="w2", yes=True,
+    )
+    assert autorizado.success
+
+
+def test_block_solo_lo_hace_el_owner(harness):
+    harness.start(id="A-001", owner="w1")
+    assert not harness.block(id="A-001", reason="x", owner="w2").success
+    assert harness.block(id="A-001", reason="x", owner="w2", yes=True).success
+
+
+def test_el_yes_de_la_cli_llega_a_la_accion(harness):
+    _write_gate(harness.ctx.root, GATE_OK)
+    harness.start(id="A-001", owner="w1")
+    # `--yes` en la CLI se traduce en confirm=True (ver agents/cli.py).
+    result = harness.run(
+        "finish", id="A-001", evidence="7 passed, 0 failed in 0.42s",
+        owner="w2", confirm=True,
+    )
+    assert result.success
+
+
+# -- grafo de dependencias ----------------------------------------------------
+def _graph_backlog(harness, features: list[dict]) -> None:
+    _write_backlog(harness, {"version": 1, "project": "Test", "features": features})
+
+
+def _node(fid: str, deps: list[str], status: str = "pending") -> dict:
+    return {"id": fid, "title": fid, "description": "d",
+            "acceptance_criteria": ["c"], "status": status, "depends_on": deps}
+
+
+def test_validate_graph_detecta_autodependencia(harness):
+    _graph_backlog(harness, [_node("A-001", ["A-001"])])
+    result = harness.validate_graph()
+    assert result.success
+    ciclos = [p for p in result.data["problems"] if p["type"] == "ciclo"]
+    assert ciclos, result.data["problems"]
+    assert ciclos[0]["feature"] == "A-001 → A-001"
+
+
+def test_validate_graph_detecta_ciclo_de_cuatro_nodos(harness):
+    _graph_backlog(harness, [
+        _node("A-001", ["B-001"]),
+        _node("B-001", ["C-001"]),
+        _node("C-001", ["D-001"]),
+        _node("D-001", ["A-001"]),
+    ])
+    result = harness.validate_graph()
+    assert result.success
+    ciclos = [p for p in result.data["problems"] if p["type"] == "ciclo"]
+    assert ciclos, result.data["problems"]
+    assert ciclos[0]["feature"] == "A-001 → B-001 → C-001 → D-001 → A-001"
+
+
+def test_validate_graph_no_marca_huerfana_si_alguien_depende(harness):
+    """Una raíz de la que cuelga el resto no es una feature aislada."""
+    _graph_backlog(harness, [
+        _node("SCOPE-001", []),
+        _node("DATA-001", ["SCOPE-001"]),
+    ])
+    result = harness.validate_graph()
+    tipos = [p["type"] for p in result.data["problems"]]
+    assert "huerfana" not in tipos
+
+
+def test_validate_graph_marca_feature_aislada(harness):
+    _graph_backlog(harness, [_node("X-001", [])])
+    result = harness.validate_graph()
+    assert any(p["type"] == "huerfana" and p["feature"] == "X-001"
+               for p in result.data["problems"])
+
+
+def test_validate_graph_marca_bloqueo_inecesario(harness):
+    _graph_backlog(harness, [
+        _node("A-001", [], status="done"),
+        _node("B-001", ["A-001"], status="pending"),
+    ])
+    result = harness.validate_graph()
+    assert any(p["type"] == "bloqueo_inecesario" and p["feature"] == "B-001"
+               for p in result.data["problems"])
+
+
+# -- concurrencia real sobre tmp_path -----------------------------------------
+def test_add_concurrente_no_pierde_actualizaciones(harness):
+    total = 8
+    with ThreadPoolExecutor(max_workers=total) as pool:
+        results = list(pool.map(
+            lambda i: harness.add(id=f"X-{i:03d}", title=f"Extra {i}", criteria="c"),
+            range(total),
+        ))
+
+    assert all(r.success for r in results), [r.message for r in results if not r.success]
+    ids = {f["id"] for f in _backlog(harness)["features"]}
+    assert {f"X-{i:03d}" for i in range(total)} <= ids
+
+
+def test_start_concurrente_con_solape_solo_abre_una(harness):
+    harness.add(id="C-001", title="Tercera", criteria="c")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a = pool.submit(harness.start, id="A-001", files="src/x.py")
+        c = pool.submit(harness.start, id="C-001", files="src/x.py")
+        resultados = [a.result(), c.result()]
+
+    assert sum(1 for r in resultados if r.success) == 1, [r.message for r in resultados]
+    abiertas = [f["id"] for f in _backlog(harness)["features"] if f["status"] == "in_progress"]
+    assert len(abiertas) == 1
+
+
+def test_lector_concurrente_nunca_ve_json_a_medias(harness):
+    """os.replace es atómico: quien lee sin lock ve el JSON viejo o el nuevo, nunca uno parcial."""
+    errores: list[str] = []
+    parar = threading.Event()
+
+    def lector() -> None:
+        path = harness.ctx.root / "harness" / "featureslist.json"
+        while not parar.is_set():
+            try:
+                json.loads(path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError as exc:
+                errores.append(str(exc))
+
+    hilo = threading.Thread(target=lector)
+    hilo.start()
+    try:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(
+                lambda i: harness.add(id=f"Y-{i:03d}", title=f"Otra {i}", criteria="c"),
+                range(6),
+            ))
+    finally:
+        parar.set()
+        hilo.join()
+
+    assert errores == []

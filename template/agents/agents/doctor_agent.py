@@ -244,9 +244,15 @@ class DoctorAgent(BaseAgent):
 
         pending = sum(1 for f in features if f.get("status") == "pending")
         running = [f.get("id") for f in features if f.get("status") == "in_progress"]
-        if len(running) > 1:
-            return {"ok": False, "message": f"{len(running)} features in_progress a la vez: {', '.join(running)}"}
-        activa = running[0] if running else "ninguna"
+        # Varias features abiertas a la vez es trabajo en paralelo legítimo:
+        # solo es un problema si comparten ficheros y dos agentes van a pisarse.
+        from agents.tools.feature_schema import touched_file_conflicts
+
+        conflicts = touched_file_conflicts(doc)
+        if conflicts:
+            detalle = "; ".join(f"{f} → {', '.join(ids)}" for f, ids in sorted(conflicts.items()))
+            return {"ok": False, "message": f"features in_progress compartiendo ficheros: {detalle}"}
+        activa = ", ".join(running) if running else "ninguna"
         return {"ok": True, "message": f"arnés completo · en curso: {activa} · {pending} pendiente(s)"}
 
     def _check_lock_sync(self) -> dict:

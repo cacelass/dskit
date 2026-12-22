@@ -161,3 +161,7 @@ graphify-out/
 pip-log.txt
 pip-delete-this-directory.txt
 .python-version
+
+# --- Arnés: runtime del backlog concurrente (lock + temporales atómicos) ---
+harness/.backlog.lock
+harness/.featureslist.*.tmp

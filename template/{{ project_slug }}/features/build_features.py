@@ -986,4 +986,119 @@ def process_input(df_new: pd.DataFrame) -> np.ndarray:
 
 
 {{ apply_logcols_macro() }}
+{% elif ml_type == 'series_temporales' %}
+import numpy as np
+import pandas as pd
+import joblib
+from {{ project_slug }}.utils.paths import PROCESSED_DATA_DIR, ARTIFACTS_DIR
+
+
+def _calendar_features(dates: pd.Series) -> pd.DataFrame:
+    """Features de calendario derivadas de la columna de fecha."""
+    dt = pd.to_datetime(dates)
+    return pd.DataFrame(
+        {
+            "year": dt.dt.year,
+            "month": dt.dt.month,
+            "day": dt.dt.day,
+            "dayofweek": dt.dt.day_of_week,
+            "dayofyear": dt.dt.day_of_year,
+            "quarter": dt.dt.quarter,
+            "is_weekend": dt.dt.day_of_week.isin([5, 6]).astype(int),
+        },
+        index=dates.index,
+    )
+
+
+def preprocess_data(
+    df: pd.DataFrame,
+    target_col: str,
+    date_col: str = "date",
+    test_size: float = 0.2,
+    seasonal_period: int = 12,
+) -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
+    """
+    Construye features temporales y hace un split cronológico.
+
+    Pasos:
+      1. Parsea y ordena por fecha, elimina duplicados de fecha
+      2. Lags del target (1, 2, 3, seasonal_period, 2*seasonal_period)
+      3. Medias y desviaciones móviles (seasonal_period, 2*seasonal_period)
+      4. Features de calendario (año, mes, día, día de la semana, trimestre)
+      5. Split temporal: las últimas `test_size` filas son test
+
+    No se hace shuffle: el test siempre es el tramo final de la serie.
+
+    Returns
+    -------
+    train_df, test_df, feature_cols
+    """
+    print(
+        f"--> Construyendo features temporales (target='{target_col}', "
+        f"date='{date_col}', seasonal_period={seasonal_period})..."
+    )
+    if date_col not in df.columns:
+        raise ValueError(f"Falta la columna de fecha '{date_col}'.")
+    if target_col not in df.columns:
+        raise ValueError(f"Falta la columna objetivo '{target_col}'.")
+
+    df = df.copy()
+    df[date_col] = pd.to_datetime(df[date_col])
+    df = (
+        df.drop_duplicates(subset=date_col)
+        .sort_values(date_col)
+        .reset_index(drop=True)
+    )
+    df[target_col] = pd.to_numeric(df[target_col], errors="coerce")
+    n_before = len(df)
+    df = df.dropna(subset=[target_col]).reset_index(drop=True)
+    if n_before - len(df):
+        print(f"    Filas sin target eliminadas: {n_before - len(df)}")
+    if len(df) < 10:
+        raise ValueError(
+            f"La serie tiene solo {len(df)} observaciones; se necesitan al menos 10."
+        )
+
+    period = max(1, int(seasonal_period))
+    lags = sorted({1, 2, 3, period, 2 * period})
+    windows = sorted({period, 2 * period})
+
+    parts = [df[[date_col, target_col]]]
+    for lag in lags:
+        parts.append(df[target_col].shift(lag).rename(f"lag_{lag}"))
+    for window in windows:
+        rolling = df[target_col].rolling(window, min_periods=1)
+        parts.append(rolling.mean().rename(f"roll_mean_{window}"))
+        parts.append(rolling.std().rename(f"roll_std_{window}"))
+    parts.append(_calendar_features(df[date_col]))
+
+    features = pd.concat(parts, axis=1)
+    feature_cols = [c for c in features.columns if c not in (date_col, target_col)]
+
+    n_test = max(1, int(round(len(features) * test_size)))
+    split = len(features) - n_test
+    if split < max(lags + windows) + 1:
+        raise ValueError(
+            "Serie demasiado corta para el split temporal y los lags elegidos."
+        )
+    train_df = features.iloc[:split].reset_index(drop=True)
+    test_df = features.iloc[split:].reset_index(drop=True)
+
+    train_df.to_csv(PROCESSED_DATA_DIR / "train.csv", index=False)
+    test_df.to_csv(PROCESSED_DATA_DIR / "test.csv", index=False)
+    features[[date_col, target_col]].to_csv(
+        PROCESSED_DATA_DIR / "series.csv", index=False
+    )
+    joblib.dump(feature_cols, ARTIFACTS_DIR / "feature_names.joblib")
+    joblib.dump(
+        {"lags": lags, "windows": windows, "seasonal_period": period},
+        ARTIFACTS_DIR / "ts_config.joblib",
+    )
+
+    print(
+        f"    Train: {train_df.shape} | Test: {test_df.shape} "
+        f"| Features: {len(feature_cols)}"
+    )
+    print(f"    Split temporal en la fila {split} de {len(features)}")
+    return train_df, test_df, feature_cols
 {% endif %}

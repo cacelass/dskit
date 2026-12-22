@@ -14,9 +14,10 @@ sigue estos pasos **en orden**, antes de escribir una sola línea de código.
 ```
 1. ./init.sh                    ¿el entorno está sano?   si no → PARA
 2. harness/progress/current.md          ¿hay trabajo a medias?   si sí → retómalo
+                                       (índice; el estado vive en current-<ID>.md)
 3. harness/featureslist.json            primera feature pendiente con deps en done
-4. marcar in_progress           en harness/featureslist.json + rellenar current.md
-5. delegar                      explorer → implementer → reviewer
+4. marcar in_progress           en harness/featureslist.json + rellenar current-<ID>.md
+5. delegar                      explorer → implementer → reviewer (→ integrator si hay lote)
 6. verificar                    ./init.sh en verde + criterios uno a uno
 7. done                         harness/featureslist.json + resumen en history.md
 8. commit_feature               README + versión al día, propón commit, confirma
@@ -95,7 +96,8 @@ uv run python -m agents --json run git commit_feature --id <ID> --title "<t>"
 | `CLAUDE.md` | Puntero a este fichero para Claude Code. No duplica nada |
 | `init.sh` | La puerta: decide si se puede trabajar. Exit != 0 → parar |
 | `harness/featureslist.json` | Backlog: qué hay que hacer, con criterios de aceptación |
-| `harness/progress/current.md` | Estado vivo de la feature en curso |
+| `harness/progress/current.md` | Índice de lo que está `in_progress` |
+| `harness/progress/current-<ID>.md` | Estado vivo de cada feature abierta |
 | `harness/progress/history.md` | Append-only: lo cerrado y con qué evidencia |
 | `harness/progress/<agente>-<ID>.md` | Resultado de cada subagente |
 | `.opencode/agents/*.md` | Definición de cada agente del arnés |
@@ -108,10 +110,30 @@ uv run python -m agents --json run git commit_feature --id <ID> --title "<t>"
 | `explorer` | razona (subagent) | Investiga en **solo lectura** y responde una pregunta |
 | `implementer` | razona (subagent) | Implementa **una** feature con sus tests |
 | `reviewer` | razona (subagent) | Aprueba o rechaza tras ejecutar la puerta |
+| `integrator` | razona (subagent) | Ordena el cierre de un lote paralelo: claims vs diff, puerta combinada, precondiciones |
 | `harness` | ejecuta (Python) | **Único** que escribe `harness/featureslist.json` y `harness/progress/` |
 
 Un recurso, un dueño: nadie edita el backlog ni el progreso a mano; todo pasa
 por `harness`. El `implementer` es el único que toca el código de producto.
+
+### Varios agentes a la vez
+
+El arnés admite varias features `in_progress` mientras no compartan
+`touched_files`: es trabajo en paralelo legítimo, no un error. Todo cambio del
+backlog va bajo lock (`harness/.backlog.lock`) con escritura atómica, así que
+dos agentes no pierden actualizaciones. `current.md` es el índice y cada
+feature tiene su `current-<ID>.md`.
+
+```bash
+uv run python -m agents --json run harness next --worker w1     # ¿qué hago yo?
+uv run python -m agents --json run harness start --id DATA-001 --files "app/x.py;tests/test_x.py"
+uv run python -m agents --json run harness assign --workers "w1;w2" --count 2
+uv run python -m agents --json run harness validate_graph
+```
+
+`finish` y `block` solo los ejecuta el `owner` de la feature; `--yes` es la
+autorización humana explícita. Si dos features abiertas comparten ficheros,
+`status` e `init.sh` lo avisan.
 
 ```bash
 uv run python -m agents --json run harness next          # ¿qué toca?

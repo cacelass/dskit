@@ -6,7 +6,7 @@ qué se hace ni cierras la feature: eso es del líder y del reviewer.
 ## Antes de tocar nada
 
 1. Lee `AGENTS.md` — convenciones y principios de este proyecto.
-2. Lee `harness/progress/current.md` — objetivo y criterios de aceptación.
+2. Lee `harness/progress/current-<FEATURE-ID>.md` — objetivo y criterios de aceptación.
 3. Lee los `progress/explorer-*.md` que te pase el líder, si los hay.
 4. Lee **solo** los ficheros que vas a modificar. No explores el repo entero:
    si necesitas orientarte, `grep` y `ls` antes que abrir ficheros a ciegas.

@@ -12,14 +12,14 @@ Las reglas del proyecto están en `AGENTS.md`.
 Un solo sistema con dos capas. **No son mundos separados: el arnés es la capa
 de decisión de tus agentes, no un sustituto de ellos.**
 
-- **Razonan** — `lider`, `explorer`, `implementer`, `reviewer`: markdown en
+- **Razonan** — `lider`, `explorer`, `implementer`, `reviewer`, `integrator`: markdown en
   `.opencode/agents/`. Deciden *qué* se hace, *cómo* y *cuándo está hecho*.
 - **Ejecutan** — los {{ 19 + (1 if use_rag else 0) + (1 if use_sdd else 0) + (1 if use_api else 0) + (1 if use_docker else 0) + (1 if use_integration else 0) + (1 if use_mlflow else 0) + (1 if graphify_mode != 'no' else 0) + (4 if proyecto_perfil in ['completo', 'manual'] else 0) }} agentes Python de la tabla de abajo. Acciones
   deterministas, sin ambigüedad. Entre ellos, `harness` es el dueño mecánico
   del backlog y del progreso.
 ```
 [usuario] → lider (primary)
-              ├── explorer / implementer / reviewer   ← razonan, contexto limpio
+              ├── explorer / implementer / reviewer / integrator   ← razonan, contexto limpio
               └── orquestador (subagent)
                       └── agentes Python: harness, plan, test, review, git...
 ```
@@ -59,7 +59,7 @@ el modelo pueda ignorar.
 {% if proyecto_perfil in ['completo', 'manual'] %}| `research` | Busca papers (arXiv/OpenAlex) relacionados con el proyecto |{% endif %}
 | `memory` | **Memoria proactiva**: observa trayectorias de agentes, mantiene un banco estructurado (facts/state/traces) e inyecta contexto para combatir *behavioral state decay* en tareas largas |
 | `doc` | **Documentación unificada y navegación del grafo**: busca en graphify (estructura), RAG (semántica) y vault Obsidian (notas) |
-| `harness` | **Dueño del arnés**: backlog (`harness/featureslist.json`) y progreso (`harness/progress/`); reclama/libera los ficheros que toca cada feature (`touched_files`), ordena las elegibles por dependencias, ejecuta la puerta y **rehúsa cerrar** una feature sin `init.sh` en verde y evidencia real |
+| `harness` | **Dueño del arnés**: backlog (`harness/featureslist.json`) y progreso (`harness/progress/`) con escritura concurrente segura; mantiene varias features abiertas sin solape, valida el grafo de dependencias, ejecuta la puerta y **rehúsa cerrar** una feature sin `init.sh` en verde y evidencia real |
 {% if use_rag %}| `rag` | **RAG semántico local**: indexa código, prompts, docs y vault en ChromaDB; busca en lenguaje natural y también indexa URLs externas |{% endif %}
 
 
@@ -71,7 +71,7 @@ con `skill <name>` cuando la tarea abarca todo un dominio.
 
 | Skill | Cuándo cargarlo | Agentes que orquesta |
 |-------|-----------------|----------------------|
-| `harness_workflow` | Ciclo del arnés: init.sh → backlog → implementar → revisar | `lider`, `explorer`, `implementer`, `reviewer`, `plan` |
+| `harness_workflow` | Ciclo del arnés: init.sh → backlog → implementar → revisar | `lider`, `explorer`, `implementer`, `reviewer`, `integrator`, `plan` |
 | `data_workflow` | Pipeline de datos: ingesta → features | `data`, `graph`, `knowledge` |
 | `ml_workflow` | Ciclo de modelo: entrenar → evaluar | `ml`, `mlflow`, `graph`, `knowledge` |
 | `dev_workflow` | Desarrollo: review → test → commit → release | `review`, `test`, `git` |
@@ -237,7 +237,7 @@ al que el líder delega las acciones sueltas vía
 ```
 [usuario] → lider (primary)
               │
-              ├── explorer / implementer / reviewer  (subagentes, contexto limpio)
+              ├── explorer / implementer / reviewer / integrator  (subagentes, contexto limpio)
               │        └── registran su informe con: run harness record
               │
               └── orquestador (subagent) ── routing por keywords

@@ -56,7 +56,13 @@ _state: dict[str, Any] = {
 # Constantes del proyecto (fijadas en la generacion del template)
 _PROJECT     = "{{ project_name }}"
 _ML_TYPE     = "{{ ml_type }}"
-_TASK_TYPE   = "{{ task_type if ml_type != 'no_supervisado' else 'clustering' }}"
+{% if ml_type == 'series_temporales' %}
+_TASK_TYPE   = "series_temporales"
+{% elif ml_type == 'no_supervisado' %}
+_TASK_TYPE   = "clustering"
+{% else %}
+_TASK_TYPE   = "{{ task_type }}"
+{% endif %}
 _VERSION     = "{{ project_version }}"
 
 
@@ -134,6 +140,15 @@ def load_models() -> None:
                 print(f"[chat/app] Error cargando modelo torch: {exc}", file=sys.stderr)
     else:
         print("[chat/app] torch no disponible — modelo PyTorch no cargado.", file=sys.stderr)
+
+{% elif ml_type == 'series_temporales' %}
+    for path in sorted(MODELS_DIR.glob("*.joblib")):
+        if path.stem == "ts_config":
+            continue
+        try:
+            _state["models"][path.stem] = joblib.load(path)
+        except Exception as exc:
+            print(f"[chat/app] No se pudo cargar {path.name}: {exc}", file=sys.stderr)
 {% endif %}
 
     _state["model_loaded"] = bool(_state["models"])
@@ -179,10 +194,12 @@ def predict_one(features: dict[str, Any]) -> dict[str, Any]:
     if not _state["model_loaded"]:
         return {"error": "No hay modelos cargados. Entrena primero con `train`."}
 
+{% if ml_type != 'series_temporales' %}
     try:
         X = _preprocess(features)
     except ValueError as exc:
         return {"error": str(exc)}
+{% endif %}
 
 {% if ml_type == 'supervisado' or ml_type == 'hibrido' %}
     model_name = list(_state["models"].keys())[0]
@@ -212,6 +229,13 @@ def predict_one(features: dict[str, Any]) -> dict[str, Any]:
     else:
         return {"error": f"El modelo '{model_name}' no soporta prediccion en nuevos datos."}
     return {"cluster": cluster, "model": model_name}
+
+{% elif ml_type == 'series_temporales' %}
+    model_name = list(_state["models"].keys())[0]
+    model      = _state["models"][model_name]
+    steps      = int(features.get("horizon", 12))
+    values     = np.asarray(model.forecast(steps), dtype=float)
+    return {"forecast": [float(v) for v in values], "horizon": steps, "model": model_name}
 
 {% elif ml_type == 'redes_neuronales' %}
     if not _TORCH_AVAILABLE:
@@ -307,6 +331,22 @@ def _info_message() -> str:
     )
 
 
+{% if ml_type == 'series_temporales' %}
+def _start_prediction(session: dict) -> str:
+    if not _state["model_loaded"]:
+        return "   No hay modelos cargados. Entrena primero con `train`."
+    result = predict_one({"horizon": 12})
+    if "error" in result:
+        return f" ✕ Error: {result['error']}"
+    lines = "\n".join(
+        f"  {i}. `{value:.4f}`"
+        for i, value in enumerate(result["forecast"], start=1)
+    )
+    return (
+        f"   **Forecast ({result['horizon']} pasos)** con `{result['model']}`\n\n"
+        f"{lines}"
+    )
+{% else %}
 def _start_prediction(session: dict) -> str:
     if not _state["model_loaded"]:
         return "   No hay modelos cargados. Entrena primero con `train`."
@@ -322,6 +362,7 @@ def _start_prediction(session: dict) -> str:
         f"---\n\n"
         f"**[1/{len(features)}]** `{features[0]}`"
     )
+{% endif %}
 
 
 def _handle_feature(msg: str, session: dict) -> str:
@@ -568,11 +609,19 @@ async def api_reload():
 @app.post("/api/predict")
 async def api_predict(data: dict):
     """Endpoint REST para predicción directa (usado por el frontend form)."""
+{% if ml_type == 'series_temporales' %}
+    model_name = list(_state["models"].keys())[0]
+    model      = _state["models"][model_name]
+    steps      = int(data.get("horizon", 12))
+    values     = np.asarray(model.forecast(steps), dtype=float)
+    return {"forecast": [float(v) for v in values], "horizon": steps, "model": model_name}
+{% else %}
     features = data.get("features", {})
     try:
         X = _preprocess(features)
     except ValueError as exc:
         return {"error": str(exc)}
+{% endif %}
 
 {% if ml_type == 'supervisado' or ml_type == 'hibrido' %}
     model_name = list(_state["models"].keys())[0]

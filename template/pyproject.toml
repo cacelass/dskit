@@ -99,6 +99,11 @@ redes_neuronales = [
     "pyarrow",        # backend requerido por polars para conversión a pandas
 ]
 
+# Series temporales: baselines y modelos clásicos con statsmodels
+series_temporales = [
+    "statsmodels>=0.14",
+]
+
 # Modelos híbridos: combinan técnicas supervisadas y no supervisadas
 hibrido = [
     "umap-learn>=0.5.7",   # UMAP como alternativa a PCA (no lineal)

@@ -179,9 +179,7 @@ def _contracts() -> list[dict]:
     ] + ([{"warning": p} for p in problems] if problems else [])
 
 
-HARNESS_AGENTS = ("lider", "implementer", "reviewer", "explorer")
-HARNESS_STATUS = ("pending", "spec_ready", "in_progress", "done", "blocked")
-HARNESS_REQUIRED = ("id", "title", "description", "acceptance_criteria", "status")
+HARNESS_AGENTS = ("lider", "implementer", "reviewer", "explorer", "integrator")
 
 
 def _check_ficheros(root, check) -> None:
@@ -221,74 +219,27 @@ def _check_agentes(root, check) -> None:
               "protocolo documentado" if ok else "no documenta el protocolo del arnés")
 
 
-def _problemas_backlog(features: list) -> list[str]:
-    """Mismo contrato de esquema que valida ./init.sh."""
-    problemas: list[str] = []
-    ids: set[str] = set()
-    for i, feat in enumerate(features):
-        if not isinstance(feat, dict):
-            problemas.append(f"feature #{i} no es un objeto")
-            continue
-        faltan = [k for k in HARNESS_REQUIRED if k not in feat]
-        if faltan:
-            problemas.append(f"feature #{i} sin campos: {', '.join(faltan)}")
-            continue
-        if feat["id"] in ids:
-            problemas.append(f"id duplicado: {feat['id']}")
-        ids.add(feat["id"])
-        if feat["status"] not in HARNESS_STATUS:
-            problemas.append(f"{feat['id']}: status '{feat['status']}' no válido")
-        if not isinstance(feat["acceptance_criteria"], list) or not feat["acceptance_criteria"]:
-            problemas.append(f"{feat['id']}: acceptance_criteria vacío o no es lista")
-        touched = feat.get("touched_files")
-        if touched is not None and (not isinstance(touched, list) or not all(isinstance(f, str) and f for f in touched)):
-            problemas.append(f"{feat['id']}: touched_files debe ser una lista de rutas")
-
-    for feat in features:
-        if isinstance(feat, dict):
-            for dep in feat.get("depends_on", []):
-                if dep not in ids:
-                    problemas.append(f"{feat.get('id')}: depends_on '{dep}' no existe")
-
-    abiertas = [f["id"] for f in features if isinstance(f, dict) and f.get("status") == "in_progress"]
-    if len(abiertas) > 1:
-        problemas.append(f"{len(abiertas)} features in_progress a la vez: {', '.join(abiertas)}")
-
-    reclamados: dict[str, list[str]] = {}
-    for feat in features:
-        if not isinstance(feat, dict):
-            continue
-        for f in feat.get("touched_files", []):
-            reclamados.setdefault(f, []).append(feat["id"])
-    for f, ids in reclamados.items():
-        if len(ids) > 1:
-            problemas.append(f"{f} reclamado por varias features: {', '.join(ids)}")
-    return problemas
-
-
 def _check_backlog(root, check) -> None:
     """harness/featureslist.json: existe, es JSON y cumple el esquema."""
+    from agents.tools.feature_schema import touched_file_conflicts, validate_json
+
     backlog = root / "harness/featureslist.json"
     if not backlog.is_file():
         check("harness/featureslist.json", False, "FALTA el backlog")
         return
-    try:
-        doc = json.loads(backlog.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        check("harness/featureslist.json", False, f"JSON inválido: {exc}")
-        return
-
-    features = doc.get("features") if isinstance(doc, dict) else None
-    if not isinstance(features, list) or not features:
-        check("harness/featureslist.json", False, "falta la clave 'features' con una lista no vacía")
-        return
-
-    problemas = _problemas_backlog(features)
-    if problemas:
+    ok, problemas = validate_json(backlog)
+    if not ok:
         for problema in problemas:
             check("harness/featureslist.json", False, problema)
-    else:
-        check("harness/featureslist.json", True, f"{len(features)} features, esquema válido")
+        return
+
+    doc = json.loads(backlog.read_text(encoding="utf-8"))
+    features = doc.get("features", [])
+    check("harness/featureslist.json", True, f"{len(features)} features, esquema válido")
+    # Varias in_progress a la vez es legítimo; compartir ficheros no.
+    for fichero, ids in touched_file_conflicts(doc).items():
+        check(f"featureslist:{fichero}", True,
+              f"aviso: reclamado por varias features in_progress: {', '.join(ids)}")
 
 
 def _harness() -> list[dict]:

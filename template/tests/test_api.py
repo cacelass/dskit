@@ -81,6 +81,12 @@ def _inject_model(patch_paths):
     model.eval()
     _state["models"]["{{ nn_model }}"] = model
     _state["model_loaded"] = True
+{% elif ml_type == "series_temporales" %}
+    from {{ project_slug }}.models.train_model import _NaiveForecaster
+
+    model = _NaiveForecaster().fit(np.arange(1.0, 25.0))
+    _state["models"]["Naive"] = model
+    _state["model_loaded"] = True
 {% endif %}
 
 
@@ -129,10 +135,11 @@ def test_predict_con_modelo_ok(client, patch_paths):
     response = client.post("/predict", json=payload)
     assert response.status_code == 200
     data = response.json()
-    assert "prediction" in data or "cluster" in data
+    assert "prediction" in data or "cluster" in data or "forecast" in data
     assert "model_name" in data
 
 
+{% if ml_type != "series_temporales" %}
 def test_predict_features_faltantes_devuelve_422(client, patch_paths):
     _inject_model(patch_paths)
     # Enviar solo 2 de las 4 features esperadas
@@ -158,5 +165,17 @@ def test_predict_clasificacion_tiene_probabilidad(client, patch_paths):
     assert data["probability"] is not None
     assert 0.0 <= data["probability"] <= 1.0
 {% endif %}
+{% endif %}
+{% endif %}
+
+{% if ml_type == "series_temporales" %}
+def test_predict_forecast_horizon(client, patch_paths):
+    _inject_model(patch_paths)
+    response = client.post("/predict", json={"horizon": 5})
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data["forecast"]) == 5
+    assert data["horizon"] == 5
+    assert data["model_name"] == "Naive"
 {% endif %}
 {% endif %}

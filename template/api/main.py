@@ -48,6 +48,8 @@ _PROJECT   = "{{ project_name }}"
 _ML_TYPE   = "{{ ml_type }}"
 {% if ml_type == "redes_neuronales" %}
 _MODEL_NAME = "{{ nn_model }}"
+{% elif ml_type == "series_temporales" %}
+_MODEL_NAME = "{{ ts_model }}"
 {% else %}
 _MODEL_NAME = "{{ model_type }}"
 {% endif %}
@@ -130,6 +132,16 @@ def _load_artifacts() -> None:
         logger.info(f"Red neuronal cargada desde {load_path.name}")
     else:
         logger.warning(f"No se encontró modelo .pt en {MODELS_DIR}")
+
+{% elif ml_type == "series_temporales" %}
+    for path in sorted(MODELS_DIR.glob("*.joblib")):
+        if path.stem == "ts_config":
+            continue
+        try:
+            _state["models"][path.stem] = joblib.load(path)
+            logger.info(f"Modelo de series cargado: {path.stem}")
+        except Exception as exc:
+            logger.warning(f"No se pudo cargar {path.name}: {exc}")
 {% endif %}
 
     _state["model_loaded"] = bool(_state["models"])
@@ -254,6 +266,18 @@ def predict(request: PredictRequest) -> PredictResponse:
             detail="Modelo no disponible. Ejecuta 'make train' primero.",
         )
 
+{% if ml_type == "series_temporales" %}
+    model_name = list(_state["models"].keys())[0]
+    model      = _state["models"][model_name]
+    steps      = int(request.horizon)
+    values     = np.asarray(model.forecast(steps), dtype=float)
+    return PredictResponse(
+        forecast=[float(v) for v in values],
+        horizon=steps,
+        model_name=model_name,
+    )
+
+{% else %}
     X = _preprocess_input(request.features)
 
 {% if ml_type == "supervisado" or ml_type == "hibrido" %}
@@ -322,6 +346,7 @@ def predict(request: PredictRequest) -> PredictResponse:
 {% else %}
         pred = float(logits.squeeze().item())
     return PredictResponse(prediction=pred, model_name=model_name)
+{% endif %}
 {% endif %}
 {% endif %}
 {% endif %}

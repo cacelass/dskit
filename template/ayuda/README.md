@@ -136,6 +136,30 @@ model, optimizer, epoch_inicio = load_checkpoint(
 Edita `STRATEGY` en `main.py` para cambiar la estrategia.
 {% endif %}
 
+{% if ml_type == "series_temporales" %}
+### Series temporales
+
+Dataset esperado: columna de fecha (`date` por defecto) y columna objetivo
+(`target`), sin mezclar el orden cronológico.
+
+| Modelo | Cuándo usar |
+|---|---|
+| Naive | Baseline: repetir el último valor |
+| SeasonalNaive | Repetir el valor de hace `seasonal_period` pasos |
+| MovingAverage | Suavizar ruido con media móvil |
+| ExponentialSmoothing | Tendencia y estacionalidad (Holt-Winters) |
+| ARIMA | Serie estacionaria tras diferenciar |
+| SARIMA | Estacionalidad explícita con `seasonal_order` |
+
+Ejecuta `python main.py --pipeline` para entrenar, evaluar y generar
+`reports/resultados_modelos.csv` (ordenado por MASE), los gráficos de forecast
+y `reports/forecast_future.csv` (`forecast_horizon` pasos).
+
+El split es cronológico (test = tramo final) y las features incluyen lags,
+medias/desviaciones móviles y calendario. MASE usa como escala el error
+in-sample de SeasonalNaive sobre el entrenamiento.
+{% endif %}
+
 ---
 
 ## Estructura de outputs

@@ -533,4 +533,88 @@ def main():
 
 if __name__ == '__main__':
     main()
+
+{% elif ml_type == 'series_temporales' %}
+from {{ project_slug }}.data.make_dataset import load_data
+from {{ project_slug }}.features.build_features import preprocess_data
+from {{ project_slug }}.models.train_model import train_models
+from {{ project_slug }}.models.predict_model import evaluate_models, try_model
+from {{ project_slug }}.visualization.visualize import (
+    plot_series,
+    plot_acf_pacf,
+    plot_decomposition,
+)
+
+# ---------------------------------------------------------------------------
+# Configuracion
+# ---------------------------------------------------------------------------
+DATA_FILE        = 'dataset.csv'
+DATE_COL         = 'date'
+TARGET_COL       = 'target'
+FREQ             = None   # 'D' diario | 'MS' mensual | 'h' horario | None
+TEST_SIZE        = 0.2
+SEASONAL_PERIOD  = {{ seasonal_period }}
+FORECAST_HORIZON = {{ forecast_horizon }}
+
+
+def run_full_pipeline() -> None:
+    print('=' * 60)
+    print('1. Cargando datos...')
+    df = load_data(DATA_FILE, date_col=DATE_COL, freq=FREQ)
+    print(f'   Shape: {df.shape}')
+
+    print('\n2. EDA temporal...')
+    plot_series(df, target_col=TARGET_COL, date_col=DATE_COL)
+    plot_acf_pacf(df[TARGET_COL], lags=min(40, len(df) // 2 - 1))
+    plot_decomposition(
+        df, target_col=TARGET_COL, date_col=DATE_COL, period=SEASONAL_PERIOD
+    )
+
+    print('\n3. Construyendo features y split temporal...')
+    train_df, test_df, _ = preprocess_data(
+        df,
+        target_col=TARGET_COL,
+        date_col=DATE_COL,
+        test_size=TEST_SIZE,
+        seasonal_period=SEASONAL_PERIOD,
+    )
+
+    print('\n4. Entrenando modelos...')
+    models = train_models(
+        train_df[TARGET_COL], seasonal_period=SEASONAL_PERIOD
+    )
+
+    print('\n5. Evaluando...')
+    df_results = evaluate_models(
+        models,
+        train_df[TARGET_COL],
+        test_df[TARGET_COL],
+        seasonal_period=SEASONAL_PERIOD,
+        forecast_horizon=FORECAST_HORIZON,
+    )
+
+    print('\n' + '=' * 60)
+    print('Pipeline completado.')
+    if not df_results.empty:
+        best = df_results.sort_values('MASE_test', ascending=True).iloc[0]
+        print(f'Mejor modelo: {best.to_dict()}')
+
+
+def main():
+    if '--pipeline' in sys.argv:
+        run_full_pipeline()
+        return
+    print('=' * 60)
+    accion = input('Ejecutar pipeline completo (0) o predecir con un modelo (1)? (0/1): ').strip()
+    if accion == '0':
+        run_full_pipeline()
+    elif accion == '1':
+        try_model(horizon=FORECAST_HORIZON)
+    else:
+        print('Opción no válida. Ejecutando pipeline completo por defecto.')
+        run_full_pipeline()
+
+
+if __name__ == '__main__':
+    main()
 {% endif %}

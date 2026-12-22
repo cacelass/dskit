@@ -72,6 +72,18 @@ def df_clustering():
 {% endif %}
 
 
+{% if ml_type == "series_temporales" %}
+@pytest.fixture
+def df_series():
+    """Serie mensual sintética (120 puntos) con tendencia y estacionalidad."""
+    np.random.seed(42)
+    dates = pd.date_range("2015-01-01", periods=120, freq="MS")
+    t = np.arange(120)
+    values = 10 + 0.1 * t + 2 * np.sin(2 * np.pi * t / 12) + np.random.randn(120) * 0.3
+    return pd.DataFrame({"date": dates, "target": values})
+{% endif %}
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Fixture de parcheo de rutas (aislamiento del filesystem)
 # ─────────────────────────────────────────────────────────────────────────────

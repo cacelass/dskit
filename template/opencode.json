@@ -82,6 +82,13 @@
       "instructions": [
         ".opencode/agents/reviewer.md"
       ]
+    },
+    "integrator": {
+      "description": "Arnés: prepara el cierre de un lote paralelo — cuadra claims contra el diff, ejecuta la puerta combinada y ordena los cierres. No revisa ni cierra.",
+      "mode": "subagent",
+      "instructions": [
+        ".opencode/agents/integrator.md"
+      ]
     }{% if use_rag %},
     "doc": {
       "description": "Documentación del proyecto: busca en graphify (grafo estructural), RAG (índice semántico, incluye la memoria del arnés) y vault Obsidian (notas markdown)",

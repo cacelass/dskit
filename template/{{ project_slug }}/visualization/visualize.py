@@ -889,4 +889,108 @@ def plot_feature_importance(models: dict, feature_names: list) -> None:
     fig.savefig(FIGURES_DIR / "feature_importance.png", dpi=150)
     plt.close(fig)
     print("    feature_importance.png guardado")
+{% elif ml_type == 'series_temporales' %}
+from typing import Any
+
+import matplotlib
+import numpy as np
+import pandas as pd
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from statsmodels.graphics.tsaplots import plot_acf, plot_pacf
+from statsmodels.tsa.seasonal import seasonal_decompose
+from {{project_slug}}.utils.paths import FIGURES_DIR
+
+plt.style.use("ggplot")
+plt.rcParams["figure.figsize"] = (12, 7)
+
+
+def plot_series(
+    df: pd.DataFrame,
+    target_col: str,
+    date_col: str = "date",
+) -> None:
+    """Serie temporal completa: valor frente a fecha."""
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    data = df.copy()
+    data[date_col] = pd.to_datetime(data[date_col])
+    data = data.sort_values(date_col)
+
+    fig, ax = plt.subplots(figsize=(13, 6))
+    ax.plot(data[date_col], data[target_col], color="steelblue", linewidth=1.2)
+    ax.set_title(f"Serie temporal — {target_col}")
+    ax.set_xlabel("Fecha")
+    ax.set_ylabel(target_col)
+    fig.autofmt_xdate()
+    fig.tight_layout()
+    fig.savefig(FIGURES_DIR / "series.png", dpi=150)
+    plt.close(fig)
+    print("    series.png guardado")
+
+
+def plot_acf_pacf(series: Any, lags: int | None = None) -> None:
+    """Autocorrelación (ACF) y autocorrelación parcial (PACF)."""
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    y = pd.Series(series).dropna()
+    if len(y) < 4:
+        print("    plot_acf_pacf: serie demasiado corta, se omite.")
+        return
+    if lags is None:
+        lags = min(40, max(1, len(y) // 2 - 1))
+    lags = min(int(lags), max(1, len(y) - 1))
+
+    fig, axes = plt.subplots(2, 1, figsize=(12, 8))
+    plot_acf(y, lags=lags, ax=axes[0])
+    axes[0].set_title("ACF — autocorrelación")
+    try:
+        plot_pacf(y, lags=lags, ax=axes[1], method="ywm")
+    except Exception:
+        plot_pacf(y, lags=lags, ax=axes[1])
+    axes[1].set_title("PACF — autocorrelación parcial")
+    fig.tight_layout()
+    fig.savefig(FIGURES_DIR / "acf_pacf.png", dpi=150)
+    plt.close(fig)
+    print("    acf_pacf.png guardado")
+
+
+def plot_decomposition(
+    df: pd.DataFrame,
+    target_col: str,
+    date_col: str = "date",
+    period: int = 12,
+) -> None:
+    """Descomposición aditiva: tendencia + estacionalidad + residuo."""
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    period = int(period)
+    if period <= 1:
+        print("    plot_decomposition: periodo <= 1, se omite.")
+        return
+
+    data = df.copy()
+    data[date_col] = pd.to_datetime(data[date_col])
+    series = (
+        data.set_index(date_col)[target_col]
+        .sort_index()
+        .astype(float)
+    )
+    if len(series) < 2 * period:
+        print(
+            f"    plot_decomposition: hacen falta {2 * period} puntos "
+            f"y hay {len(series)}, se omite."
+        )
+        return
+    try:
+        result = seasonal_decompose(series, model="additive", period=period)
+    except Exception as exc:
+        print(f"    plot_decomposition: {exc}, se omite.")
+        return
+
+    fig = result.plot()
+    fig.set_size_inches(13, 9)
+    fig.suptitle(f"Descomposición estacional (periodo={period})", y=1.01)
+    fig.tight_layout()
+    fig.savefig(FIGURES_DIR / "decomposition.png", dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    print("    decomposition.png guardado")
 {% endif %}

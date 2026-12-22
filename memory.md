@@ -345,3 +345,27 @@ dependencias, siguiendo la filosofía de `template/.opencode/agents/lider.md`
 - **AUTOGEN manual**: sobre el template no corre `prompts_sync` (Jinja2 rompe
   imports); las filas claim/release del bloque AUTOGEN de harness_agent.md se
   añadieron a mano y deben coincidir con lo que generaría `make prompts-sync`.
+
+## Series temporales (Tier 1, Dic 2026)
+
+`ml_type == "series_temporales"` es una rama propia (NO un `task_type`): cambia
+el pipeline de datos (split cronológico, lags/rolling/calendar) y el contrato
+de modelos (`.forecast(steps)`), así que no referencia `task_type` dentro de
+sus `{% if %}` (copier le asigna el default `clasificacion` a preguntas con
+`when:` omitidas).
+
+- Opciones nuevas: `ts_model` (`todos | Naive | SeasonalNaive | MovingAverage |
+  ExponentialSmoothing | ARIMA | SARIMA`), `seasonal_period` (12),
+  `forecast_horizon` (12), todas con `when: ml_type == 'series_temporales'`.
+- Extra opcional `series_temporales = ["statsmodels>=0.14"]` en
+  `template/pyproject.toml`; sin `pmdarima` (rompe con numpy 2.x): órdenes
+  ARIMA/SARIMA fijos en `train_model.py` con fallback a ARIMA/naive.
+- Métricas RMSE/MAE/MAPE/sMAPE/MASE; `evaluate_models` ordena por `MASE_test`;
+  la escala MASE es SeasonalNaive in-sample sobre `y_train` (Naive siempre
+  presente en `todos`).
+- Optuna es no-op documentado (no puede round-tripear órdenes como
+  `best_params`); demo ONNX no soportada (guard temprano en `export_onnx.py`).
+- El driver real es `main.py --pipeline` (no `make predict`: los módulos no
+  tienen `__main__` en ninguna rama del template). Tests TS viven en
+  `template/tests/` con fixtures `df_series` y se validan renderizando con
+  copier desde una copia sin `.git` (ver nota copier + git arriba).

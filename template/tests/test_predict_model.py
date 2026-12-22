@@ -400,3 +400,51 @@ def test_reliability_diagram_saves_png(patch_paths):
     assert (patch_paths["FIGURES_DIR"] / "reliability_test_model.png").exists()
 {% endif %}
 {% endif %}
+
+
+{% if ml_type == "series_temporales" %}
+from {{ project_slug }}.models.predict_model import evaluate_models
+from {{ project_slug }}.models.train_model import train_models
+
+
+def _make_series_split(n=60):
+    t = np.arange(n)
+    values = 10 + 0.1 * t + 2 * np.sin(2 * np.pi * t / 12) + np.random.randn(n) * 0.2
+    return values[:-12], values[-12:]
+
+
+def test_evaluate_models_returns_dataframe(patch_paths):
+    y_train, y_test = _make_series_split()
+    models = train_models(y_train, seasonal_period=12, selected="Naive")
+    df_res = evaluate_models(
+        models, y_train, y_test, seasonal_period=12, forecast_horizon=6
+    )
+    assert isinstance(df_res, pd.DataFrame)
+    assert len(df_res) == len(models)
+    for col in ["Modelo", "RMSE_test", "MAE_test", "MAPE_test", "sMAPE_test", "MASE_test"]:
+        assert col in df_res.columns, f"Falta columna: {col}"
+
+
+def test_evaluate_models_sorted_by_mase(patch_paths):
+    y_train, y_test = _make_series_split()
+    models = train_models(y_train, seasonal_period=12, selected="Naive")
+    df_res = evaluate_models(models, y_train, y_test, seasonal_period=12)
+    assert df_res["MASE_test"].is_monotonic_increasing
+
+
+def test_evaluate_models_saves_reports_and_forecast(patch_paths):
+    y_train, y_test = _make_series_split()
+    models = train_models(y_train, seasonal_period=12, selected="Naive")
+    evaluate_models(models, y_train, y_test, seasonal_period=12, forecast_horizon=6)
+    assert (patch_paths["REPORTS_DIR"] / "resultados_modelos.csv").exists()
+    assert (patch_paths["REPORTS_DIR"] / "forecast_future.csv").exists()
+    assert (patch_paths["FIGURES_DIR"] / "forecast_Naive.png").exists()
+    assert (patch_paths["FIGURES_DIR"] / "forecast_future.png").exists()
+
+
+def test_evaluate_models_rejects_empty_test(patch_paths):
+    y_train, _ = _make_series_split()
+    models = train_models(y_train, seasonal_period=12, selected="Naive")
+    with pytest.raises(ValueError, match="test"):
+        evaluate_models(models, y_train, [], seasonal_period=12)
+{% endif %}

@@ -322,6 +322,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--model", help="exporta solo un modelo (por nombre, sin extensión)")
     args = parser.parse_args(argv)
 
+    if ML_TYPE == "series_temporales":
+        print(
+            "  La demo ONNX no soporta modelos de series temporales. "
+            "Usa 'python main.py --pipeline' para generar el forecast."
+        )
+        return
+
     if not MODELS_DIR.exists():
         raise SystemExit("  ✗ models/ no existe. Ejecuta make train primero.")
 

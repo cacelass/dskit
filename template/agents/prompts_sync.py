@@ -39,7 +39,7 @@ END = "<!-- END AUTOGEN -->"
 #: Los agentes del arnés viven en `.opencode/agents/` como única fuente. Cada
 #: asistente los quiere en su propio sitio y formato, así que se espejan desde
 #: ahí en vez de mantener N copias a mano.
-HARNESS_AGENTS = ("lider", "explorer", "implementer", "reviewer")
+HARNESS_AGENTS = ("lider", "explorer", "implementer", "reviewer", "integrator")
 
 CLAUDE_TOOLS = {
     # El explorer es de solo lectura: dárselo por escrito al asistente es más

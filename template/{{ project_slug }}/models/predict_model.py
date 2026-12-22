@@ -1497,4 +1497,246 @@ def _plot_attribution_hist(attributions, feat_names, model_name):
     fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     print(f"    attribution_hist_{model_name}.png guardado")
+{% elif ml_type == 'series_temporales' %}
+"""
+predict_model.py — Evaluación de modelos de series temporales.
+
+Métricas: RMSE, MAE, MAPE, sMAPE y MASE. El ranking se ordena por MASE
+ascendente: es la única de las cinco que compara contra el baseline naive,
+así que un MASE > 1 significa que el modelo no bate a "repetir el último
+valor".
+"""
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import joblib
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+from {{ project_slug }}.utils.paths import MODELS_DIR, FIGURES_DIR, REPORTS_DIR
+
+
+def _mase_scale(y_train: Any, seasonal_period: int) -> float:
+    """Error absoluto medio del naive estacional in-sample (denominador de MASE)."""
+    y = np.asarray(y_train, dtype=float)
+    period = max(1, int(seasonal_period))
+    if len(y) <= period:
+        return float("nan")
+    scale = float(np.mean(np.abs(y[period:] - y[:-period])))
+    if not np.isfinite(scale) or scale == 0:
+        return float("nan")
+    return scale
+
+
+def _metrics(
+    y_true: Any,
+    y_pred: Any,
+    y_train: Any,
+    seasonal_period: int,
+) -> dict[str, float]:
+    y_true = np.asarray(y_true, dtype=float)
+    y_pred = np.asarray(y_pred, dtype=float)
+    if len(y_true) != len(y_pred):
+        raise ValueError(
+            f"y_true y y_pred tienen longitudes distintas: {len(y_true)} != {len(y_pred)}"
+        )
+
+    rmse = float(np.sqrt(np.mean((y_true - y_pred) ** 2)))
+    mae = float(np.mean(np.abs(y_true - y_pred)))
+
+    nonzero = y_true != 0
+    mape = (
+        float(np.mean(np.abs((y_true[nonzero] - y_pred[nonzero]) / y_true[nonzero])))
+        if nonzero.any()
+        else float("nan")
+    )
+
+    denom = np.abs(y_true) + np.abs(y_pred)
+    valid = denom != 0
+    smape = (
+        float(np.mean(2 * np.abs(y_true[valid] - y_pred[valid]) / denom[valid]))
+        if valid.any()
+        else float("nan")
+    )
+
+    scale = _mase_scale(y_train, seasonal_period)
+    mase = mae / scale if np.isfinite(scale) and scale > 0 else float("nan")
+
+    return {
+        "RMSE_test": round(rmse, 4),
+        "MAE_test": round(mae, 4),
+        "MAPE_test": round(mape, 4) if np.isfinite(mape) else float("nan"),
+        "sMAPE_test": round(smape, 4) if np.isfinite(smape) else float("nan"),
+        "MASE_test": round(mase, 4) if np.isfinite(mase) else float("nan"),
+    }
+
+
+def _plot_forecast(
+    y_train: Any,
+    y_test: Any,
+    y_pred: Any,
+    model_name: str,
+) -> None:
+    y_train = np.asarray(y_train, dtype=float)
+    y_test = np.asarray(y_test, dtype=float)
+    y_pred = np.asarray(y_pred, dtype=float)
+    window = min(len(y_train), max(30, 3 * len(y_test)))
+    train_plot = y_train[-window:]
+
+    fig, ax = plt.subplots(figsize=(12, 6))
+    x_train = np.arange(len(train_plot))
+    x_test = np.arange(len(train_plot), len(train_plot) + len(y_test))
+    ax.plot(x_train, train_plot, label="train", color="steelblue", alpha=0.8)
+    ax.plot(x_test, y_test, label="test (real)", color="black")
+    ax.plot(x_test, y_pred, label="forecast", color="crimson", linestyle="--")
+    ax.set_title(f"Forecast vs real — {model_name}")
+    ax.set_xlabel("Paso temporal")
+    ax.set_ylabel("Valor")
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(FIGURES_DIR / f"forecast_{model_name}.png", dpi=150)
+    plt.close(fig)
+    print(f"    forecast_{model_name}.png guardado")
+
+
+def _plot_future(
+    y_full: Any,
+    y_future: Any,
+    model_name: str,
+) -> None:
+    y_full = np.asarray(y_full, dtype=float)
+    y_future = np.asarray(y_future, dtype=float)
+    window = min(len(y_full), max(60, 3 * len(y_future)))
+    history = y_full[-window:]
+
+    fig, ax = plt.subplots(figsize=(12, 6))
+    x_hist = np.arange(len(history))
+    x_future = np.arange(len(history), len(history) + len(y_future))
+    ax.plot(x_hist, history, label="histórico", color="steelblue")
+    ax.plot(x_future, y_future, label="forecast futuro", color="crimson", linestyle="--")
+    ax.set_title(f"Forecast futuro ({len(y_future)} pasos) — {model_name}")
+    ax.set_xlabel("Paso temporal")
+    ax.set_ylabel("Valor")
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(FIGURES_DIR / "forecast_future.png", dpi=150)
+    plt.close(fig)
+    print("    forecast_future.png guardado")
+
+
+def evaluate_models(
+    models: dict[str, Any],
+    y_train: Any,
+    y_test: Any,
+    seasonal_period: int = 12,
+    forecast_horizon: int | None = 12,
+) -> pd.DataFrame:
+    """
+    Evalúa cada modelo sobre el tramo temporal de test y ordena por MASE.
+
+    Parameters
+    ----------
+    models          : {nombre: modelo ajustado con .forecast(steps)}
+    y_train         : serie de entrenamiento (para el denominador de MASE)
+    y_test          : serie de test (el tramo final de la serie)
+    seasonal_period : periodo estacional usado por el naive estacional
+    forecast_horizon: pasos futuros que se grafican con el mejor modelo.
+                      None desactiva el forecast futuro.
+
+    Returns
+    -------
+    pd.DataFrame ordenado por MASE_test ascendente.
+    """
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    y_train = np.asarray(y_train, dtype=float)
+    y_test = np.asarray(y_test, dtype=float)
+    if len(y_test) == 0:
+        raise ValueError("El conjunto de test está vacío.")
+
+    print(f"\n{'='*60}\n  Evaluación — series temporales\n{'='*60}")
+    print(f"  Test: {len(y_test)} pasos | Periodo estacional: {seasonal_period}")
+
+    results = []
+    for name, model in models.items():
+        print(f"\n--- {name} ---")
+        y_pred = np.asarray(model.forecast(len(y_test)), dtype=float)
+        metrics = _metrics(y_test, y_pred, y_train, seasonal_period)
+        for metric, value in metrics.items():
+            print(f"  {metric:<11} → {value:.4f}")
+        _plot_forecast(y_train, y_test, y_pred, name)
+        results.append({"Modelo": name, **metrics})
+
+    df_results = pd.DataFrame(results).sort_values(
+        "MASE_test", ascending=True, na_position="last"
+    )
+    out_csv = REPORTS_DIR / "resultados_modelos.csv"
+    df_results.to_csv(out_csv, index=False)
+
+    print(f"\n{'='*60}\n  Resumen (ordenado por MASE):\n{'='*60}")
+    print(df_results.to_string(index=False))
+    print(f"\n  Guardado → {out_csv}")
+
+    if forecast_horizon and not df_results.empty:
+        best_name = str(df_results.iloc[0]["Modelo"])
+        future = np.asarray(
+            models[best_name].forecast(int(forecast_horizon)), dtype=float
+        )
+        _plot_future(np.concatenate([y_train, y_test]), future, best_name)
+        future_path = REPORTS_DIR / "forecast_future.csv"
+        pd.DataFrame(
+            {
+                "step": np.arange(1, len(future) + 1),
+                "forecast": future,
+            }
+        ).to_csv(future_path, index=False)
+        print(f"  Forecast futuro ({forecast_horizon} pasos) → {future_path}")
+
+    return df_results
+
+
+def try_model(horizon: int = 12) -> None:
+    """Modo interactivo: elige un modelo y muestra su forecast futuro."""
+    available = sorted(MODELS_DIR.glob("*.joblib"))
+    if not available:
+        print("No hay modelos entrenados en models/. Ejecuta primero la opción 0.")
+        return
+
+    print("\nModelos disponibles:")
+    for i, path in enumerate(available):
+        print(f"  [{i}] {path.stem}")
+    try:
+        idx = int(input("Elige modelo (número): "))
+        model = joblib.load(available[idx])
+        model_name = available[idx].stem
+    except (ValueError, IndexError):
+        print("Selección inválida.")
+        return
+
+    raw = input(f"Horizonte de predicción [{horizon}]: ").strip()
+    try:
+        steps = int(raw) if raw else int(horizon)
+    except ValueError:
+        print("Horizonte inválido.")
+        return
+    if steps <= 0:
+        print("El horizonte debe ser positivo.")
+        return
+
+    values = np.asarray(model.forecast(steps), dtype=float)
+    print(f"\n{'='*50}")
+    print(f"  Modelo     : {model_name}")
+    print(f"  Horizonte  : {steps}")
+    for step, value in enumerate(values, start=1):
+        print(f"    paso {step:>3} → {value:.4f}")
+    print(f"{'='*50}\n")
+
+    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    out_csv = REPORTS_DIR / "forecast_try.csv"
+    pd.DataFrame(
+        {"step": np.arange(1, len(values) + 1), "forecast": values}
+    ).to_csv(out_csv, index=False)
+    print(f"  Guardado → {out_csv}\n")
 {% endif %}

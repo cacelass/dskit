@@ -20,8 +20,10 @@ parte de la puerta: si rechazas, `harness finish` NO cierra (criterio GATE-3).
 ## Qué lees (contexto mínimo, no la narrativa)
 
 1. `AGENTS.md` — convenciones y arquitectura que hay que respetar.
-2. `harness/progress/current.md` — los criterios de aceptación que debes comprobar.
-3. El diff real de los ficheros que se tocaron.
+2. `harness/progress/current-<FEATURE-ID>.md` — los criterios de aceptación que debes comprobar.
+3. El diff real: `git diff -- <rutas>` con las rutas que te pasa el líder
+   (`touched_files` / `--changes`). Con varias features abiertas, `git diff`
+   mezcla cambios: acota a lo que es tuyo.
 4. `agents/rubric.py` — la rúbrica contra la que evalúas.
 
 NO leas el informe en prosa del implementer (`progress/implementer-<ID>.md`):

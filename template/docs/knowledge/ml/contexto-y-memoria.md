@@ -46,7 +46,7 @@ razonar, no para almacenar.
 
 | Capa | Qué es | Plazo | Dónde vive |
 |------|--------|-------|------------|
-| **Memoria de trabajo** | La feature en curso, el estado vivo del trabajo | La duración de la tarea | `harness/progress/current.md` |
+| **Memoria de trabajo** | La feature en curso, el estado vivo del trabajo | La duración de la tarea | `harness/progress/current-<ID>.md` |
 | **Memoria de ejecución** | Trayectorias de los agentes: qué hicieron, cuánto tardaron, qué falló | Sesiones | Log de auditoría (`audit.jsonl`) |
 | **Memoria estable** | Conocimiento duradero del dominio: decisiones, hallazgos, porqués | El proyecto | El vault / corpus (`docs/vault/`, `docs/knowledge/`) |
 

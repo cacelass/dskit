@@ -424,3 +424,50 @@ def test_models_can_predict(patch_paths):
         assert np.issubdtype(preds.dtype, np.floating), f"{name}: se esperaban floats"
 {% endif %}
 {% endif %}
+
+
+{% if ml_type == "series_temporales" %}
+from {{ project_slug }}.models.train_model import (
+    train_models,
+    load_models,
+)
+
+
+def _make_series(n=60):
+    """Serie sintética con tendencia y estacionalidad."""
+    t = np.arange(n)
+    return 10 + 0.1 * t + 2 * np.sin(2 * np.pi * t / 12) + np.random.randn(n) * 0.2
+
+
+def test_train_models_returns_dict(patch_paths):
+    models = train_models(_make_series(), seasonal_period=12, selected="Naive")
+    assert isinstance(models, dict)
+    assert set(models) == {"Naive"}
+
+
+def test_train_models_saves_joblib_files(patch_paths):
+    models = train_models(_make_series(), seasonal_period=12, selected="Naive")
+    for name in models:
+        assert (patch_paths["MODELS_DIR"] / f"{name}.joblib").exists()
+
+
+def test_forecast_length_matches_request(patch_paths):
+    models = train_models(_make_series(), seasonal_period=12, selected="Naive")
+    forecast = models["Naive"].forecast(7)
+    assert len(forecast) == 7
+    assert np.all(np.isfinite(forecast))
+
+
+def test_seasonal_naive_repeats_last_cycle(patch_paths):
+    from {{ project_slug }}.models.train_model import _SeasonalNaiveForecaster
+    y = _make_series(36)
+    model = _SeasonalNaiveForecaster(period=12).fit(y)
+    forecast = model.forecast(12)
+    assert np.allclose(forecast, y[-12:])
+
+
+def test_load_models_after_train(patch_paths):
+    trained = train_models(_make_series(), seasonal_period=12, selected="Naive")
+    loaded = load_models()
+    assert set(loaded.keys()) == set(trained.keys())
+{% endif %}
